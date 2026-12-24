@@ -20,15 +20,18 @@ export default function LoginPage() {
   const { login, loginWithSteam } = useAuth();
   const router = useRouter();
 
-  // Retorno desde Steam: el steamId llega en la URL
+  // Retorno desde Steam: la identidad viaja en la cookie, no en la URL
   useEffect(() => {
-    const steamId = new URLSearchParams(window.location.search).get("steamId");
-    if (!steamId) return;
+    const status = new URLSearchParams(window.location.search).get("steam");
+    if (!status) return;
+    // Se limpia primero para que el efecto no se repita
+    window.history.replaceState({}, "", window.location.pathname);
 
     const run = async () => {
       setLoadingSteam(true);
       try {
-        await loginWithSteam(steamId);
+        if (status !== "ok") throw new Error();
+        await loginWithSteam();
         router.push("/");
       } catch {
         setError("No se pudo iniciar sesión con Steam. Inténtalo de nuevo.");

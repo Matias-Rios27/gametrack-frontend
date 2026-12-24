@@ -23,12 +23,10 @@ const isAccent = (value: string | null): value is AccentColor =>
 interface SettingsContextType {
   theme: Theme
   accentColor: AccentColor
-  language: string
   // Animacion del muro de juegos de fondo (WCAG 2.2.2: debe poder pausarse)
   backgroundMotion: boolean
   setTheme: (theme: Theme) => void
   setAccentColor: (color: AccentColor) => void
-  setLanguage: (lang: string) => void
   setBackgroundMotion: (enabled: boolean) => void
 }
 
@@ -52,7 +50,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const saved = readSaved("gt-accent")
     return isAccent(saved) ? saved : DEFAULT_ACCENT
   })
-  const [language, setLanguage] = useState(() => readSaved("gt-lang") || "es")
   const [backgroundMotion, setBackgroundMotion] = useState(() => readSaved("gt-bg-motion") !== "off")
 
   // Aplica los cambios al DOM
@@ -66,15 +63,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     root.style.setProperty("--primary", accentColor)
     localStorage.setItem("gt-accent", accentColor)
 
-    root.lang = language
-    localStorage.setItem("gt-lang", language)
-
     localStorage.setItem("gt-bg-motion", backgroundMotion ? "on" : "off")
-  }, [theme, accentColor, language, backgroundMotion])
+  }, [theme, accentColor, backgroundMotion])
 
   return (
     <SettingsContext.Provider
-      value={{ theme, accentColor, language, backgroundMotion, setTheme, setAccentColor, setLanguage, setBackgroundMotion }}
+      value={{ theme, accentColor, backgroundMotion, setTheme, setAccentColor, setBackgroundMotion }}
     >
       {children}
     </SettingsContext.Provider>

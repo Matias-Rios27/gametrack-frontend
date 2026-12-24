@@ -1,4 +1,4 @@
-import { db } from "../firebase";
+import { auth, db } from "../firebase";
 import { 
   collection, 
   doc, 
@@ -8,7 +8,8 @@ import {
   updateDoc, 
   deleteDoc, 
   query, 
-  where 
+  where,
+  type QueryDocumentSnapshot
 } from "firebase/firestore";
 
 const JUEGOS_COLLECTION = "juegos";
@@ -39,6 +40,7 @@ export interface UsuarioJuego {
   motivo_estado?: string | null;
   steam_appid?: number | null;
   updatedAt?: string;
+  createdAt?: string;
 }
 
 // -- JUEGOS GLOBALES --
@@ -62,11 +64,62 @@ export const getAllGames = async (): Promise<Juego[]> => {
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Juego));
 };
 
+// -- RESUMEN DEL JUEGO --
+// Copia que guardan la colección y la wishlist para listar sin leer cada juego
+const SUMMARY_FIELDS = ["titulo", "portada_url", "plataforma", "genero", "steam_appid"] as const;
+
+// Firestore no admite undefined: solo se copian los campos presentes
+const toSummary = (game: Juego) =>
+  Object.fromEntries(
+    SUMMARY_FIELDS.filter((field) => game[field] !== undefined).map((field) => [field, game[field]])
+  ) as unknown as Juego;
+
+export const getGameSummary = async (gameId: string) => {
+  const game = await getGame(gameId);
+  return game ? toSummary(game) : null;
+};
+
+// Los documentos antiguos no tienen resumen: se completa la primera vez que se leen
+export const withSummaries = <T extends { id?: string; id_juego: string; juego?: Juego }>(
+  docs: QueryDocumentSnapshot[]
+): Promise<T[]> =>
+  Promise.all(
+    docs.map(async (docSnap) => {
+      const data = { ...(docSnap.data() as T), id: docSnap.id };
+      if (data.juego) return data;
+
+      const juego = await getGameSummary(data.id_juego);
+      if (!juego) return data;
+
+      // Si no se puede guardar, la lista se muestra igual
+      updateDoc(docSnap.ref, { juego }).catch((error) => console.error("No se pudo guardar el resumen del juego", error));
+      return { ...data, juego };
+    })
+  );
+
+// Tras editar un juego se actualizan las copias del usuario
+const refreshSummaries = async (gameId: string) => {
+  const userId = auth.currentUser?.uid;
+  const juego = await getGameSummary(gameId);
+  if (!userId || !juego) return;
+
+  const copies = await Promise.all(
+    [USUARIO_JUEGOS_COLLECTION, "wishlist"].map((name) =>
+      getDocs(query(collection(db, name), where("id_usuario", "==", userId), where("id_juego", "==", gameId)))
+    )
+  );
+  await Promise.all(copies.flatMap((snapshot) => snapshot.docs.map((copy) => updateDoc(copy.ref, { juego }))));
+};
+
 // -- RELACION JUEGO - USUARIO --
 export const addUserGame = async (userGameData: Omit<UsuarioJuego, 'id'>) => {
+  const now = new Date().toISOString();
+  const juego = await getGameSummary(userGameData.id_juego);
   const dataToSave = {
     ...userGameData,
-    updatedAt: new Date().toISOString()
+    ...(juego && { juego }),
+    createdAt: now,
+    updatedAt: now
   };
   const docRef = await addDoc(collection(db, USUARIO_JUEGOS_COLLECTION), dataToSave);
   return docRef.id;
@@ -86,18 +139,15 @@ export const getUserGame = async (userGameId: string): Promise<UsuarioJuego | nu
 export const getUserGames = async (userId: string): Promise<UsuarioJuego[]> => {
   const q = query(collection(db, USUARIO_JUEGOS_COLLECTION), where("id_usuario", "==", userId));
   const querySnapshot = await getDocs(q);
-  const userGames: UsuarioJuego[] = [];
-  
-  for (const docSnap of querySnapshot.docs) {
-    const data = docSnap.data() as UsuarioJuego;
-    const game = await getGame(data.id_juego);
-    userGames.push({
-      id: docSnap.id,
-      ...data,
-      juego: game || undefined
-    });
-  }
-  return userGames;
+  return withSummaries<UsuarioJuego>(querySnapshot.docs);
+};
+
+// Quita el juego de la colección del usuario junto con sus entradas de diario
+export const deleteUserGame = async (userGameId: string) => {
+  const entries = await getDocs(query(collection(db, "diario"), where("id_usuario_juego", "==", userGameId)));
+  // El diario se borra primero: las reglas comprueban al dueño a través del juego
+  await Promise.all(entries.docs.map((entry) => deleteDoc(entry.ref)));
+  await deleteDoc(doc(db, USUARIO_JUEGOS_COLLECTION, userGameId));
 };
 
 export const updateUserGameStatus = async (userGameId: string, status: Estado, progress?: number, hours?: number) => {
@@ -135,5 +185,6 @@ export const updateGameAndUserGame = async (
   if (gameId && Object.keys(gameData).length > 0) {
     const gameDocRef = doc(db, JUEGOS_COLLECTION, gameId);
     await updateDoc(gameDocRef, gameData);
+    await refreshSummaries(gameId);
   }
 };

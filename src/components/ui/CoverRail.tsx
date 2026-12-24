@@ -29,7 +29,7 @@ export function CoverRail({ label, children }: CoverRailProps) {
       <ul
         ref={scrollerRef}
         aria-label={label}
-        className="flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth pb-3 [scrollbar-width:thin]"
+        className="relative flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth pb-3 [scrollbar-width:thin]"
       >
         {children}
       </ul>

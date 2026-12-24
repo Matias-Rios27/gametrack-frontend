@@ -1,137 +1,122 @@
-"use client";
+"use client"
 
-import { useEffect, useState } from "react";
-import { PlusCircle, Search, Filter } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { Card, CardContent } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-import { getUserGames, UsuarioJuego } from "@/lib/services/games";
+import { useCallback, useState } from "react"
+import Link from "next/link"
+import { Plus, Search } from "lucide-react"
+import { STATUS_LABELS, StatusBadge } from "@/components/games/StatusBadge"
+import { buttonVariants } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
+import { GameCover } from "@/components/ui/GameCover"
+import { Input } from "@/components/ui/Input"
+import { LoadError } from "@/components/ui/LoadError"
+import { PageHeader } from "@/components/ui/PageHeader"
+import { CoverGridSkeleton } from "@/components/ui/PageSkeletons"
+import { ProgressBar } from "@/components/ui/ProgressBar"
+import { Select } from "@/components/ui/Select"
+import { useAuth } from "@/context/AuthContext"
+import { useLoad } from "@/hooks/useLoad"
+import { getUserGames, type Estado, type UsuarioJuego } from "@/lib/services/games"
+import { steamCoverUrl } from "@/lib/steam"
 
-export default function GamesPage() {
-  const { user, loading } = useAuth();
-  const [games, setGames] = useState<UsuarioJuego[]>([]);
-  const [dataLoading, setDataLoading] = useState(true);
+// Búsqueda sin distinguir mayúsculas ni tildes
+const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
 
-  useEffect(() => {
-    if (user) {
-      console.log("Fetching games for user:", user.uid);
-      getUserGames(user.uid).then((data) => {
-        console.log("Fetched games data:", data);
-        setGames(data);
-        setDataLoading(false);
-      }).catch(err => {
-        console.error("Error fetching games in page:", err);
-        setDataLoading(false);
-      });
-    } else if (!loading) {
-      setDataLoading(false);
-    }
-  }, [user, loading]);
-
-  if (loading || dataLoading) {
-    return <div className="p-8 text-center text-muted">Cargando tus juegos...</div>;
-  }
-
-  if (!user) {
-    return <div className="p-8 text-center text-slate-400">Inicia sesión para ver tus juegos.</div>;
-  }
+function GameCard({ game }: { game: UsuarioJuego }) {
+  const title = game.juego?.titulo || "Juego sin título"
+  const appid = game.steam_appid ?? game.juego?.steam_appid
+  const cover = game.juego?.portada_url || (appid ? steamCoverUrl(appid) : null)
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Mis Juegos</h1>
-          <p className="text-muted">Gestiona tu colección y seguimiento de progreso.</p>
-        </div>
-        <Link href="/games/add">
-          <Button className="gap-2 bg-electric-blue hover:bg-electric-blue/90 text-black shadow-lg shadow-electric-blue/20">
-            <PlusCircle className="h-4 w-4" />
-            Añadir Juego
-          </Button>
-        </Link>
+    <Link href={`/games/${game.id}`} className="group block rounded-lg">
+      <div className="transition-transform duration-200 group-hover:-translate-y-0.5">
+        <GameCover src={cover} title={title} decorative className="aspect-[2/3] border border-border group-hover:border-primary/70" />
       </div>
-
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
-          <Input placeholder="Buscar juegos..." className="pl-10 border-border-color bg-card-bg" />
-        </div>
-        <Button variant="outline" className="gap-2 shrink-0 border-border-color bg-card-bg hover:bg-black/5 dark:hover:bg-white/5">
-          <Filter className="h-4 w-4" />
-          Filtros
-        </Button>
+      <h2 className="mt-3 truncate font-semibold">{title}</h2>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <StatusBadge estado={game.estado} />
+        <span className="text-xs text-muted">{game.horas_jugadas || 0} h</span>
       </div>
+      <ProgressBar value={game.progreso || 0} label={`Progreso de ${title}`} className="mt-3" />
+    </Link>
+  )
+}
 
-      {games.length === 0 ? (
-        <div className="text-center py-16 bg-card-bg rounded-xl border border-dashed border-border-color">
-          <p className="text-muted mb-4">Aún no has añadido ningún juego a tu colección.</p>
-          <Link href="/games/add">
-            <Button variant="outline" className="border-electric-blue/50 text-electric-blue hover:bg-electric-blue/10">Añadir tu primer juego</Button>
-          </Link>
-        </div>
+export default function GamesPage() {
+  const { user } = useAuth()
+  const uid = user?.uid
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState<Estado | "todos">("todos")
+
+  const load = useCallback(() => getUserGames(uid!), [uid])
+  const { data: games, failed, loading } = useLoad(uid ? load : null)
+
+  const visible = (games ?? []).filter(
+    (game) =>
+      (status === "todos" || game.estado === status) &&
+      normalize(game.juego?.titulo || "").includes(normalize(search.trim()))
+  )
+
+  const addLink = (
+    <Link href="/games/add" className={buttonVariants({ variant: "secondary" })}>
+      <Plus aria-hidden="true" className="h-4 w-4" />
+      Añadir juego
+    </Link>
+  )
+
+  return (
+    <div className="flex flex-col gap-8">
+      <PageHeader title="Mis juegos" description="Tu colección y el avance de cada partida." action={addLink} />
+
+      {loading ? (
+        <CoverGridSkeleton label="Cargando tus juegos" />
+      ) : failed ? (
+        <LoadError message="No se pudieron cargar tus juegos." />
+      ) : !games?.length ? (
+        <EmptyState message="Aún no has añadido ningún juego a tu colección.">{addLink}</EmptyState>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {games.map((game) => (
-            <Link href={`/games/${game.id}`} key={game.id} className="group block focus:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue rounded-xl">
-              <Card className="h-full overflow-hidden border-border-color bg-card-bg hover:bg-black/5 dark:hover:bg-white/5 hover:border-electric-blue transition-all duration-300 transform group-hover:-translate-y-1">
-                <div className="h-32 bg-card-bg relative w-full overflow-hidden border-b border-border-color">
-                  {game.juego?.portada_url ? (
-                    <img src={game.juego.portada_url} alt="Portada" className="absolute inset-0 w-full h-full object-cover mix-blend-overlay" />
-                  ) : (
-                    <div className="absolute inset-0 bg-gradient-to-tr from-electric-blue/20 to-transparent mix-blend-overlay"></div>
-                  )}
-                  <div className="absolute bottom-3 left-4 flex gap-2">
-                    <Badge 
-                      variant={
-                        game.estado === 'jugando' ? 'success' : 
-                        game.estado === 'completado' ? 'info' : 
-                        game.estado === 'pausado' ? 'warning' : 'danger'
-                      }
-                      className="capitalize shadow-sm backdrop-blur-md bg-opacity-90"
-                    >
-                      {game.estado}
-                    </Badge>
-                    {game.steam_appid && (
-                      <Badge variant="outline" className="bg-[#171a21]/80 backdrop-blur-md border-[#66c0f4]/30 text-[#66c0f4] text-[10px] h-5">
-                        Steam
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-                <CardContent className="p-5">
-                  <h3 className="font-semibold text-lg text-foreground group-hover:text-electric-blue transition-colors line-clamp-1">{game.juego?.titulo || "Juego Sin Título"}</h3>
-                  <div className="flex items-center gap-2 mt-2 text-xs text-muted">
-                    <span>{game.juego?.plataforma || "Cualquier plataforma"}</span>
-                    <span>•</span>
-                    <span>{game.juego?.genero || "Sin género"}</span>
-                  </div>
-                  
-                  <div className="mt-4 space-y-2">
-                    <div className="flex justify-between text-xs text-foreground">
-                      <span>Progreso</span>
-                      <span className="font-medium">{game.progreso || 0}%</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-card-bg border border-border-color rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-electric-blue rounded-full shadow-[0_0_8px_var(--color-electric-blue)]" 
-                        style={{ width: `${game.progreso || 0}%` }}
-                      />
-                    </div>
-                  </div>
-                  
-                  <div className="mt-4 text-xs font-medium text-soft text-right">
-                    {game.horas_jugadas || 0} hrs jugadas
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+              <Input
+                type="search"
+                aria-label="Buscar juegos por título"
+                placeholder="Buscar juegos"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+            <Select
+              aria-label="Filtrar por estado"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as Estado | "todos")}
+              className="sm:w-56"
+            >
+              <option value="todos">Todos los estados</option>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {visible.length === 0 ? (
+            <p role="status" className="py-16 text-center text-muted">
+              Ningún juego coincide con la búsqueda.
+            </p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {visible.map((game) => (
+                <li key={game.id}>
+                  <GameCard game={game} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </div>
   )
 }
-

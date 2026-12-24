@@ -1,250 +1,156 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowLeft, Save, Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/Button"
-import { Input } from "@/components/ui/Input"
-import { Card, CardContent } from "@/components/ui/Card"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { SteamGameSelector, type SteamSelection } from "@/components/games/SteamGameSelector"
+import { STATUS_LABELS } from "@/components/games/StatusBadge"
+import { Button, buttonVariants } from "@/components/ui/Button"
+import { Field } from "@/components/ui/Field"
+import { FormError } from "@/components/ui/FormError"
+import { Input } from "@/components/ui/Input"
+import { PageHeader } from "@/components/ui/PageHeader"
+import { Select } from "@/components/ui/Select"
+import { SteamIcon } from "@/components/ui/SteamIcon"
+import { Textarea } from "@/components/ui/Textarea"
 import { useAuth } from "@/context/AuthContext"
-import { addGame, addUserGame, Estado } from "@/lib/services/games"
-import { SteamGameSelector } from "@/components/games/SteamGameSelector"
+import { addGame, addUserGame, type Estado } from "@/lib/services/games"
 
 export default function AddGamePage() {
   const router = useRouter()
   const { user, userData } = useAuth()
-  const [loading, setLoading] = useState(false)
-  const [showSteamSelector, setShowSteamSelector] = useState(false)
-  const [selectedStatus, setSelectedStatus] = useState<Estado>("jugando")
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  const [showSteam, setShowSteam] = useState(false)
+  const [status, setStatus] = useState<Estado>("jugando")
+  const [fields, setFields] = useState({ title: "", cover: "", platform: "", genre: "" })
+  const [steamGame, setSteamGame] = useState<SteamSelection | null>(null)
 
-  // Form states for auto-filling
-  const [title, setTitle] = useState("")
-  const [cover, setCover] = useState("")
-  const [platform, setPlatform] = useState("")
-  const [genre, setGenre] = useState("")
-  const [steamHours, setSteamHours] = useState<number | undefined>(undefined)
-  const [steamAppId, setSteamAppId] = useState<number | undefined>(undefined)
+  const bind = (name: keyof typeof fields) => ({
+    id: name,
+    value: fields[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setFields((prev) => ({ ...prev, [name]: e.target.value })),
+  })
 
-  const handleSteamSelect = (game: any) => {
-    setTitle(game.name)
-    setCover(game.coverUrl)
-    setPlatform("PC (Steam)")
-    setGenre("") 
-    setSteamHours(game.hours)
-    setSteamAppId(game.appid)
-    setShowSteamSelector(false)
+  const handleSteamSelect = (game: SteamSelection) => {
+    setFields({ title: game.name, cover: game.coverUrl, platform: "PC (Steam)", genre: "" })
+    setSteamGame(game)
+    setShowSteam(false)
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!user) return
+    const form = new FormData(e.currentTarget)
+    const text = (name: string) => (form.get(name) as string | null) || ""
 
-    setLoading(true)
-    const formData = new FormData(e.currentTarget)
-
+    setSaving(true)
+    setError("")
     try {
-      // 1. Guardar el juego en la colección global
-      const newGameId = await addGame({
-        titulo: formData.get("title") as string,
-        descripcion: formData.get("description") as string,
-        portada_url: formData.get("cover") as string,
-        plataforma: formData.get("platform") as string,
-        genero: formData.get("genre") as string,
-        steam_appid: steamAppId || null,
+      // El juego va al catálogo y luego se asocia al usuario
+      const gameId = await addGame({
+        titulo: fields.title,
+        descripcion: text("description"),
+        portada_url: fields.cover,
+        plataforma: fields.platform,
+        genero: fields.genre,
+        steam_appid: steamGame?.appid ?? null,
       })
-
-      // 2. Asociar el juego al usuario actual
       await addUserGame({
         id_usuario: user.uid,
-        id_juego: newGameId,
-        estado: formData.get("status") as Estado,
-        horas_jugadas: steamHours || 0,
+        id_juego: gameId,
+        estado: status,
+        horas_jugadas: steamGame?.hours ?? 0,
         progreso: 0,
-        steam_appid: steamAppId || null,
-        // @ts-ignore - Guardado flexible
-        fecha_inicio: formData.get("startDate") as string || null,
-        // @ts-ignore
-        hora_inicio: formData.get("startTime") as string || null,
-        motivo_estado: (formData.get("reason") as string) || null,
-      } as any)
-
+        steam_appid: steamGame?.appid ?? null,
+        fecha_inicio: text("startDate"),
+        hora_inicio: text("startTime"),
+        motivo_estado: text("reason") || null,
+      })
       router.push("/games")
-    } catch (error) {
-      console.error("Error al guardar el juego:", error)
-    } finally {
-      setLoading(false)
+    } catch (err) {
+      console.error("Error al guardar el juego", err)
+      setError("No se pudo guardar el juego. Inténtalo de nuevo.")
+      setSaving(false)
     }
   }
 
   return (
-    <div className="max-w-3xl mx-auto flex flex-col gap-6">
-      <div className="flex items-center gap-4">
-        <Link href="/games">
-          <Button variant="ghost" size="icon" className="rounded-full">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-        </Link>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Añadir Nuevo Juego</h1>
-          <p className="text-muted">Registra un nuevo juego en tu backlog.</p>
-        </div>
-      </div>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+      <PageHeader title="Añadir juego" back={{ href: "/games", label: "Volver a mis juegos" }} />
 
       {userData?.steamId && (
-        <Card className="border-electric-blue/30 bg-electric-blue/5 overflow-hidden">
-          <CardContent className="p-4">
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-[#171a21] rounded-lg">
-                  <img src="/steam-icon.svg" alt="Steam" className="w-6 h-6" onError={(e) => {
-                    // Fallback to text if svg doesn't exist
-                    (e.target as any).style.display = 'none';
-                    (e.target as any).parentElement.innerHTML = '<span class="text-white font-bold text-xs">S</span>';
-                  }} />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-sm">Importar desde Steam</h3>
-                  <p className="text-xs text-muted">Añade juegos directamente de tu biblioteca vinculada.</p>
-                </div>
-              </div>
-              <Button 
-                variant="outline" 
-                size="sm" 
-                className="border-electric-blue text-electric-blue"
-                onClick={() => setShowSteamSelector(!showSteamSelector)}
-              >
-                {showSteamSelector ? "Cerrar Biblioteca" : "Ver mi Biblioteca"}
-              </Button>
+        <section aria-label="Importar desde Steam" className="rounded-2xl border border-border bg-surface p-6">
+          <Button variant="secondary" aria-expanded={showSteam} onClick={() => setShowSteam((open) => !open)}>
+            <SteamIcon className="h-5 w-5" />
+            {showSteam ? "Cerrar biblioteca" : "Importar desde Steam"}
+          </Button>
+          {showSteam && (
+            <div className="mt-5">
+              <SteamGameSelector steamId={userData.steamId} onSelectGame={handleSteamSelect} />
             </div>
-
-            {showSteamSelector && (
-              <div className="mt-6 pt-6 border-t border-electric-blue/20">
-                <SteamGameSelector steamId={userData.steamId} onSelectGame={handleSteamSelect} />
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          )}
+        </section>
       )}
 
-      <Card>
-        <CardContent className="p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-4">
-              <h2 className="text-xl font-semibold border-b border-border-color pb-2">Información Básica</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label htmlFor="title" className="text-sm font-medium text-foreground">Título</label>
-                  <Input 
-                    id="title" 
-                    name="title" 
-                    placeholder="Ej: The Witcher 3" 
-                    required 
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="cover" className="text-sm font-medium text-foreground">URL Portada</label>
-                  <Input 
-                    id="cover" 
-                    name="cover" 
-                    type="url" 
-                    placeholder="https://..." 
-                    value={cover}
-                    onChange={(e) => setCover(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="platform" className="text-sm font-medium text-foreground">Plataforma</label>
-                  <Input 
-                    id="platform" 
-                    name="platform" 
-                    placeholder="Ej: PC, PS5, Switch" 
-                    value={platform}
-                    onChange={(e) => setPlatform(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="genre" className="text-sm font-medium text-foreground">Género</label>
-                  <Input 
-                    id="genre" 
-                    name="genre" 
-                    placeholder="Ej: RPG, Aventura" 
-                    value={genre}
-                    onChange={(e) => setGenre(e.target.value)}
-                  />
-                </div>
-              </div>
-              
-              <div className="space-y-2">
-                <label htmlFor="description" className="text-sm font-medium text-foreground">Descripción / Notas</label>
-                <textarea 
-                  id="description" 
-                  name="description"
-                  className="flex w-full rounded-lg border border-border-color bg-card-bg px-3 py-2 text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue transition-all min-h-[100px]"
-                  placeholder="Sinopsis o notas adicionales..."
-                />
-              </div>
-            </div>
+      <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-border bg-surface p-6 md:p-8">
+        <Field id="title" label="Título">
+          <Input {...bind("title")} required placeholder="Ej. The Witcher 3" />
+        </Field>
 
-            <div className="space-y-4 pt-4">
-              <h2 className="text-xl font-semibold border-b border-border-color pb-2">Seguimiento</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <label htmlFor="status" className="text-sm font-medium text-foreground">Estado Inicial</label>
-                  <select 
-                    id="status" 
-                    name="status"
-                    className="flex h-10 w-full rounded-lg border border-border-color bg-card-bg px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue transition-all shadow-sm"
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value as Estado)}
-                  >
-                    <option value="jugando">Jugando</option>
-                    <option value="pausado">Pausado</option>
-                    <option value="completado">Completado</option>
-                    <option value="abandonado">Abandonado</option>
-                  </select>
-                </div>
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <Field id="status" label="Estado">
+            <Select id="status" value={status} onChange={(e) => setStatus(e.target.value as Estado)}>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field id="platform" label="Plataforma">
+            <Input {...bind("platform")} placeholder="Ej. PC, PS5, Switch" />
+          </Field>
+          {(status === "pausado" || status === "abandonado") && (
+            <Field id="reason" label={`¿Por qué está ${status}?`} className="md:col-span-2">
+              <Input id="reason" name="reason" />
+            </Field>
+          )}
+        </div>
 
-                {(selectedStatus === "pausado" || selectedStatus === "abandonado") && (
-                  <div className="space-y-2 lg:col-span-2">
-                    <label htmlFor="reason" className="text-sm font-medium text-foreground">
-                      ¿Por qué está {selectedStatus}?
-                    </label>
-                    <Input 
-                      id="reason" 
-                      name="reason" 
-                      placeholder={selectedStatus === "pausado" ? "Ej: Demasiado largo, esperando un parche..." : "Ej: No me gustó el combate, bugs..."} 
-                      className="border-electric-blue/20 focus:border-electric-blue"
-                    />
-                  </div>
-                )}
+        {/* Campos opcionales plegados */}
+        <details className="rounded-md border border-border p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Más detalles</summary>
+          <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+            <Field id="genre" label="Género">
+              <Input {...bind("genre")} placeholder="Ej. RPG, Aventura" />
+            </Field>
+            <Field id="cover" label="URL de la portada">
+              <Input {...bind("cover")} type="url" placeholder="https://" />
+            </Field>
+            <Field id="startDate" label="Fecha de inicio">
+              <Input id="startDate" name="startDate" type="date" />
+            </Field>
+            <Field id="startTime" label="Hora de inicio">
+              <Input id="startTime" name="startTime" type="time" />
+            </Field>
+            <Field id="description" label="Descripción o notas" className="md:col-span-2">
+              <Textarea id="description" name="description" rows={4} />
+            </Field>
+          </div>
+        </details>
 
-                <div className="space-y-2">
-                  <label htmlFor="startDate" className="text-sm font-medium text-foreground">Fecha de Inicio</label>
-                  <Input id="startDate" name="startDate" type="date" />
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="startTime" className="text-sm font-medium text-electric-blue">Hora de Inicio</label>
-                  <Input id="startTime" name="startTime" type="time" className="border-electric-blue/30 bg-electric-blue/10" />
-                </div>
-              </div>
-            </div>
+        <FormError message={error} />
 
-            <div className="pt-6 flex justify-end gap-3">
-              <Link href="/games">
-                <Button variant="ghost" disabled={loading}>Cancelar</Button>
-              </Link>
-              <Button type="submit" disabled={loading} className="gap-2">
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Guardar Juego
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+        <div className="flex justify-end gap-3 border-t border-border pt-5">
+          <Link href="/games" className={buttonVariants({ variant: "ghost" })}>
+            Cancelar
+          </Link>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Guardando" : "Guardar juego"}
+          </Button>
+        </div>
+      </form>
     </div>
   )
 }
-

@@ -1,179 +1,123 @@
-"use client";
+"use client"
 
-import React, { useState, useEffect, Suspense } from "react";
-import { Button } from "@/components/ui/Button";
-import { Check, X, Loader2 } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { useSearchParams, useRouter } from "next/navigation";
+import { Suspense, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { Button } from "@/components/ui/Button"
+import { LoadingRegion, Skeleton } from "@/components/ui/Skeleton"
+import { SteamIcon } from "@/components/ui/SteamIcon"
+import { useAuth } from "@/context/AuthContext"
+
+// Resultado que devuelve el retorno de Steam en la URL
+const STATUS_MESSAGES: Record<string, { text: string; failed: boolean }> = {
+  linked: { text: "Tu cuenta de Steam quedó vinculada.", failed: false },
+  in_use: { text: "Esa cuenta de Steam ya está vinculada a otro usuario de GameTrack.", failed: true },
+  error: { text: "No se pudo vincular con Steam. Inténtalo de nuevo.", failed: true },
+}
 
 function SteamLinkContent() {
-  const { user, userData } = useAuth();
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  
-  const [steamInput, setSteamInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const { user, userData } = useAuth()
+  const status = useSearchParams().get("steam")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
 
-  const steamIdLinked = userData?.steamId;
-  const steamNameLinked = userData?.steamName;
-  const steamAvatarLinked = userData?.steamAvatar;
+  const message = error ? { text: error, failed: true } : status ? STATUS_MESSAGES[status] : undefined
+  const linked = Boolean(userData?.steamId)
 
-  // Handle automatic linking from search params (OpenID return)
-  useEffect(() => {
-    const linkedSteamId = searchParams.get("linked_steam_id");
-    const authError = searchParams.get("error");
+  // Llama a la ruta de vinculación identificandose con el token de Firebase
+  const callLinkApi = async (method: "POST" | "DELETE") => {
+    if (!user) throw new Error("Debes iniciar sesión")
+    const res = await fetch("/api/auth/steam/link", {
+      method,
+      headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error)
+    return data
+  }
 
-    if (authError) {
-      setError("La autenticación con Steam falló o fue cancelada.");
-      // Clean URL
-      const newUrl = window.location.pathname;
-      window.history.replaceState({}, '', newUrl);
-    } else if (linkedSteamId && user && !steamIdLinked && !loading) {
-      autoLinkSteam(linkedSteamId);
-    }
-  }, [searchParams, user, steamIdLinked]);
-
-  const autoLinkSteam = async (steamId: string) => {
-    setLoading(true);
+  const run = async (action: () => Promise<void>) => {
+    setError("")
+    setBusy(true)
     try {
-      const res = await fetch(`/api/steam/profile?identifier=${steamId}`);
-      const data = await res.json();
-      
-      if (!res.ok) throw new Error("Error al obtener perfil de Steam");
-
-      await updateDoc(doc(db, "users", user!.uid), {
-        steamId: data.steamid,
-        steamName: data.personaname,
-        steamAvatar: data.avatar
-      });
-
-      // Clear URL params
-      const newUrl = window.location.pathname;
-      window.history.replaceState({}, '', newUrl);
-      
-      window.location.reload();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleOpenIDLink = () => {
-    window.location.href = "/api/auth/steam";
-  };
-
-  const handleManualLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!steamInput.trim() || !user) return;
-    autoLinkSteam(steamInput.trim());
-  };
-
-  const handleUnlinkSteam = async () => {
-    if (!user) return;
-    try {
-      await updateDoc(doc(db, "users", user.uid), {
-        steamId: null,
-        steamName: null,
-        steamAvatar: null
-      });
-      window.location.reload();
+      await action()
     } catch (err) {
-      console.error("Error unlinking steam", err);
+      setError(err instanceof Error ? err.message : "No se pudo completar la acción")
+      setBusy(false)
     }
-  };
+  }
+
+  const handleLink = () =>
+    run(async () => {
+      const { url } = await callLinkApi("POST")
+      window.location.assign(url)
+    })
+
+  const handleUnlink = () =>
+    run(async () => {
+      await callLinkApi("DELETE")
+      // Recarga sin el resultado anterior en la URL
+      window.location.replace("/profile")
+    })
 
   return (
-    <div className="glass-panel p-8 rounded-2xl bg-card-bg border border-border-color mt-8">
-      <h2 className="text-2xl font-bold mb-6 flex items-center gap-3">
-        <span className="w-2 h-8 bg-[#171a21] dark:bg-[#66c0f4] rounded-full shadow-[0_0_8px_rgba(102,192,244,0.6)]"></span>
+    <section aria-labelledby="steam-title" className="mt-8 rounded-2xl border border-border bg-surface p-8">
+      <h2 id="steam-title" className="mb-6 text-2xl font-bold">
         Conexión con Steam
       </h2>
 
-      {steamIdLinked ? (
-        <div className="flex flex-col md:flex-row items-center justify-between p-4 rounded-xl border border-electric-blue/30 bg-electric-blue/5">
-          <div className="flex items-center gap-4 mb-4 md:mb-0">
-            {steamAvatarLinked ? (
-              <img src={steamAvatarLinked} alt="Steam Avatar" className="w-12 h-12 rounded-full border border-border-color" />
+      {message && (
+        <p
+          role={message.failed ? "alert" : "status"}
+          className={`mb-4 rounded-md border p-3 text-sm ${
+            message.failed ? "border-danger/40 bg-danger/10 text-danger" : "border-success/40 bg-success/10 text-success"
+          }`}
+        >
+          {message.text}
+        </p>
+      )}
+
+      {linked ? (
+        <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+          <div className="flex items-center gap-4">
+            {userData?.steamAvatar ? (
+              <img src={userData.steamAvatar} alt="" className="h-12 w-12 rounded-full border border-border" />
             ) : (
-              <div className="w-12 h-12 bg-gray-700 rounded-full" />
+              <SteamIcon className="h-10 w-10" />
             )}
             <div>
-              <p className="font-semibold text-foreground">{steamNameLinked || "Cuenta de Steam"}</p>
-              <p className="text-xs text-muted">Conectada exitosamente</p>
+              <p className="font-semibold">{userData?.steamName || "Cuenta de Steam"}</p>
+              <p className="text-xs text-muted">Cuenta vinculada</p>
             </div>
-            <Check className="text-success h-5 w-5 ml-2" />
           </div>
-          <Button variant="outline" onClick={handleUnlinkSteam} className="border-red-500/50 text-red-500 hover:bg-red-500/10">
-            Desvincular Cuenta
+          <Button variant="danger" onClick={handleUnlink} disabled={busy}>
+            {busy ? "Desvinculando" : "Desvincular cuenta"}
           </Button>
         </div>
       ) : (
-        <div className="space-y-6">
-          <div className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-border-color rounded-2xl bg-black/5 dark:bg-white/5 space-y-4">
-             <p className="text-center text-muted text-sm max-w-sm">
-                La forma más segura y rápida es autenticándote directamente en la página oficial de Steam.
-             </p>
-             <button 
-                onClick={handleOpenIDLink}
-                disabled={loading}
-                className="flex items-center gap-3 px-8 py-3 bg-[#171a21] hover:bg-[#2a475e] text-white rounded-xl font-bold transition-all transform hover:scale-105 active:scale-95 disabled:opacity-50 shadow-lg shadow-black/20"
-             >
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
-                    <img src="https://community.cloudflare.steamstatic.com/public/images/signinthroughsteam/sits_01.png" alt="Sign in through Steam" className="h-8" />
-                )}
-             </button>
-          </div>
-
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border-color"></span>
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card-bg px-2 text-muted">O de forma manual</span>
-            </div>
-          </div>
-
-          <form onSubmit={handleManualLink} className="space-y-4">
-            <p className="text-muted text-xs mb-2">
-              Si el botón no funciona, ingresa tu SteamID64 o tu URL personalizada:
-            </p>
-            <div className="flex flex-col md:flex-row gap-3">
-              <input
-                type="text"
-                required
-                value={steamInput}
-                onChange={(e) => setSteamInput(e.target.value)}
-                placeholder="Ej: 76561198000000000 o mi_usuario"
-                className="flex-1 rounded-lg border border-border-color bg-background/50 px-4 py-2.5 text-foreground placeholder-muted focus:border-electric-blue focus:outline-none focus:ring-2 focus:ring-electric-blue/50 transition-all sm:text-sm"
-                disabled={loading}
-              />
-              <Button type="submit" disabled={loading || !steamInput.trim()} className="bg-gradient-to-r from-[#171a21] to-[#2a475e] text-white py-2.5 px-6 font-semibold md:w-auto w-full">
-                Vincular
-              </Button>
-            </div>
-          </form>
-
-          {error && (
-            <div className="p-3 rounded-lg bg-red-500/10 text-red-400 text-sm border border-red-500/20 flex items-center gap-2">
-              <X className="w-4 h-4" />
-              {error}
-            </div>
-          )}
+        <div className="flex flex-col items-start gap-4">
+          <p className="max-w-md text-sm text-muted">
+            Inicia sesión en la página oficial de Steam para importar tus juegos y tus horas.
+          </p>
+          <Button variant="outline" onClick={handleLink} disabled={busy}>
+            <SteamIcon className="h-5 w-5" />
+            {busy ? "Abriendo Steam" : "Vincular con Steam"}
+          </Button>
         </div>
       )}
-    </div>
-  );
+    </section>
+  )
 }
 
 export function SteamLinkSection() {
-    return (
-        <Suspense fallback={<div className="p-8 text-center text-muted">Cargando conexión...</div>}>
-            <SteamLinkContent />
-        </Suspense>
-    );
+  return (
+    <Suspense
+      fallback={
+        <LoadingRegion label="Cargando la conexión con Steam" className="mt-8">
+          <Skeleton className="h-40 w-full rounded-2xl" />
+        </LoadingRegion>
+      }
+    >
+      <SteamLinkContent />
+    </Suspense>
+  )
 }

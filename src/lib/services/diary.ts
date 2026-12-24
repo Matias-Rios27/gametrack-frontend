@@ -19,6 +19,8 @@ export interface DiarioEntry {
   id_usuario_juego: string; // The ID from USUARIO_JUEGOS_COLLECTION
   fecha: string;
   contenido: string;
+  titulo?: string;
+  valoracion?: number;
 }
 
 export const addDiaryEntry = async (entry: Omit<DiarioEntry, 'id'>) => {
@@ -36,9 +38,9 @@ export const getGameDiary = async (userGameId: string): Promise<DiarioEntry[]> =
   return entries.sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
 };
 
-export const updateDiaryEntry = async (entryId: string, content: string) => {
+export const updateDiaryEntry = async (entryId: string, content: string, title: string) => {
   const docRef = doc(db, DIARY_COLLECTION, entryId);
-  await updateDoc(docRef, { contenido: content });
+  await updateDoc(docRef, { contenido: content, titulo: title });
 };
 
 export const deleteDiaryEntry = async (entryId: string) => {
@@ -46,10 +48,14 @@ export const deleteDiaryEntry = async (entryId: string) => {
   await deleteDoc(docRef);
 };
 
-import { getUserGames } from "./games";
+import { getUserGames, type UsuarioJuego } from "./games";
 
-export const getAllUserDiaryEntries = async (userId: string): Promise<(DiarioEntry & { juegoTitulo?: string })[]> => {
-  const userGames = await getUserGames(userId);
+// loadedGames evita volver a pedir la colección cuando la vista ya la tiene
+export const getAllUserDiaryEntries = async (
+  userId: string,
+  loadedGames?: UsuarioJuego[]
+): Promise<(DiarioEntry & { juegoTitulo?: string })[]> => {
+  const userGames = loadedGames ?? (await getUserGames(userId));
   if (userGames.length === 0) return [];
   
   const allEntries: (DiarioEntry & { juegoTitulo?: string })[] = [];

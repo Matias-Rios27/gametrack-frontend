@@ -1,0 +1,58 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Los campos de Steam solo los escribe el servidor (Admin SDK no pasa por estas reglas)
+    function steamFields() {
+      return ['steamId', 'steamName', 'steamAvatar'];
+    }
+
+    match /users/{userId} {
+      allow read: if isUser(userId);
+      allow create: if isUser(userId)
+        && !request.resource.data.keys().hasAny(steamFields());
+      allow update: if isUser(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(steamFields());
+    }
+
+    // Catálogo sin dueño: cualquier usuario con sesión puede editar un juego (pendiente)
+    match /juegos/{gameId} {
+      allow read, create, update: if signedIn();
+    }
+
+    // Colecciones con dueño en el campo id_usuario
+    match /usuario_juego/{docId} {
+      allow read, delete: if signedIn() && resource.data.id_usuario == request.auth.uid;
+      allow create: if isUser(request.resource.data.id_usuario);
+      allow update: if isUser(resource.data.id_usuario)
+        && request.resource.data.id_usuario == resource.data.id_usuario;
+    }
+
+    match /wishlist/{docId} {
+      allow read, delete: if signedIn() && resource.data.id_usuario == request.auth.uid;
+      allow create: if isUser(request.resource.data.id_usuario);
+      allow update: if isUser(resource.data.id_usuario)
+        && request.resource.data.id_usuario == resource.data.id_usuario;
+    }
+
+    // El dueño de una entrada es el dueño del juego al que pertenece
+    function ownsUserGame(userGameId) {
+      return isUser(get(/databases/$(database)/documents/usuario_juego/$(userGameId)).data.id_usuario);
+    }
+
+    match /diario/{entryId} {
+      allow read, delete: if ownsUserGame(resource.data.id_usuario_juego);
+      allow create: if ownsUserGame(request.resource.data.id_usuario_juego);
+      allow update: if ownsUserGame(resource.data.id_usuario_juego)
+        && request.resource.data.id_usuario_juego == resource.data.id_usuario_juego;
+    }
+  }
+}

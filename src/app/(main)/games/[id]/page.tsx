@@ -1,380 +1,189 @@
 "use client"
 
-import { use, useState, useEffect, useRef } from "react"
-import { ArrowLeft, Edit, Clock, Trophy, Target, BookText, Edit2, Trash2, RefreshCw } from "lucide-react"
-import { Button } from "@/components/ui/Button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card"
-import { Badge } from "@/components/ui/Badge"
+import { use, useCallback, useState } from "react"
 import Link from "next/link"
+import { Edit, PenLine, RefreshCw } from "lucide-react"
+import { DiaryEntryCard } from "@/components/diary/DiaryEntryCard"
+import EditDiaryModal from "@/components/diary/EditDiaryModal"
 import EditGameModal from "@/components/games/EditGameModal"
 import { GameHoloCover } from "@/components/games/GameHoloCover"
+import { StatusBadge } from "@/components/games/StatusBadge"
+import { Button, buttonVariants } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
+import { FormError } from "@/components/ui/FormError"
+import { LoadError } from "@/components/ui/LoadError"
+import { PageHeader } from "@/components/ui/PageHeader"
+import { GameDetailSkeleton } from "@/components/ui/PageSkeletons"
+import { ProgressBar } from "@/components/ui/ProgressBar"
+import { SectionHeader } from "@/components/ui/SectionHeader"
 import AddToWishlistButton from "@/components/wishlist/AddToWishlistButton"
 import { useAuth } from "@/context/AuthContext"
-import { getUserGame, updateUserGameStats, UsuarioJuego } from "@/lib/services/games"
-import { getGameDiary, DiarioEntry, deleteDiaryEntry } from "@/lib/services/diary"
-import EditDiaryModal from "@/components/diary/EditDiaryModal"
+import { useLoad } from "@/hooks/useLoad"
+import { useSteamSync } from "@/hooks/useSteamSync"
+import { formatDate } from "@/lib/dates"
+import { deleteDiaryEntry, getGameDiary, type DiarioEntry } from "@/lib/services/diary"
+import { getUserGame } from "@/lib/services/games"
 
 export default function GameDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const unwrappedParams = use(params);
-  const { user, userData } = useAuth();
-  const hasAutoSynced = useRef(false);
+  const { id } = use(params)
+  const { user, userData } = useAuth()
+  const uid = user?.uid
+  const [editingGame, setEditingGame] = useState(false)
+  const [editingEntry, setEditingEntry] = useState<DiarioEntry | null>(null)
+  const [deleteError, setDeleteError] = useState("")
 
-  const [activeTab, setActiveTab] = useState("overview");
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [editingDiaryEntry, setEditingDiaryEntry] = useState<DiarioEntry | null>(null);
+  const load = useCallback(async () => {
+    const game = await getUserGame(id)
+    return { game, entries: game ? await getGameDiary(id) : [] }
+  }, [id])
+  const { data, failed, loading, setData } = useLoad(uid ? load : null)
+  const game = data?.game ?? null
+  const entries = data?.entries ?? []
 
-  const [game, setGame] = useState<UsuarioJuego | null>(null);
-  const [diaryEntries, setDiaryEntries] = useState<DiarioEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const onSynced = useCallback(
+    (stats: { horas_jugadas: number; progreso?: number }) =>
+      setData((current) => ({ ...current, game: current.game && { ...current.game, ...stats } })),
+    // setData solo actualiza el estado: no depende del render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+  const steam = useSteamSync(game, userData?.steamId, onSynced)
 
-  useEffect(() => {
-    if (user && unwrappedParams.id) {
-      const fetchData = async () => {
-        try {
-          const gameData = await getUserGame(unwrappedParams.id);
-          if (gameData) {
-            setGame(gameData);
-            const entries = await getGameDiary(gameData.id!);
-            setDiaryEntries(entries);
-          }
-        } catch (error) {
-          console.error("Error fetching game detail:", error);
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchData();
-    } else if (user === null) {
-      setLoading(false);
-    }
-  }, [user, unwrappedParams.id]);
-
-  useEffect(() => {
-    if (game?.steam_appid && userData?.steamId && user && !hasAutoSynced.current) {
-      hasAutoSynced.current = true;
-      handleSyncSteam();
-    }
-  }, [game?.steam_appid, userData?.steamId, user]);
-
-  const handleSyncSteam = async () => {
-    if (!game?.steam_appid || !user || !userData?.steamId) return;
-    setSyncing(true);
+  const handleDeleteEntry = async (entryId: string) => {
+    if (!window.confirm("¿Eliminar esta entrada del diario?")) return
+    setDeleteError("")
     try {
-      // 1. Sync Playtime
-      const gamesRes = await fetch(`/api/steam/games?steamid=${userData.steamId}`);
-      const gamesData = await gamesRes.json();
-      const steamGame = gamesData.response?.games?.find((g: any) => g.appid === game.steam_appid);
-
-      let newHours = game.horas_jugadas || 0;
-      if (steamGame) {
-        newHours = Math.floor(steamGame.playtime_forever / 60);
-      }
-
-      // 2. Sync Achievements
-      const achRes = await fetch(`/api/steam/achievements?steamid=${userData.steamId}&appid=${game.steam_appid}`);
-      const achData = await achRes.json();
-      
-      let newProgress = game.progreso || 0;
-      if (achData.error === "PRIVACY_ERROR") {
-        setSyncError("Tu perfil de Steam es privado. Cambia la privacidad de 'Detalles de los juegos' a Público.");
-      } else if (achData.error) {
-        if (achData.error.includes("private")) {
-          setSyncError("Los detalles de tus juegos en Steam son privados.");
-        } else {
-          setSyncError("Steam informa: Este juego no tiene logros o no hay información.");
-        }
-      } else {
-        setSyncError(null);
-        if (achData.total > 0) {
-          newProgress = achData.percentage;
-        }
-      }
-
-      // El progreso solo se actualiza si Steam entrego logros
-      const hasAchievements = !achData.error && achData.total > 0;
-      const stats = hasAchievements
-        ? { horas_jugadas: newHours, progreso: newProgress }
-        : { horas_jugadas: newHours };
-
-      // Escritura a traves del servicio (imports estaticos, misma instancia autenticada de Firebase)
-      await updateUserGameStats(game.id!, stats);
-
-      setGame({
-        ...game,
-        horas_jugadas: newHours,
-        progreso: hasAchievements ? newProgress : game.progreso
-      });
-
-    } catch (error: any) {
-      console.error("Error syncing with steam:", error);
-      setSyncError("Error al sincronizar con Steam. Revisa tu conexión.");
-    } finally {
-      setSyncing(false);
+      await deleteDiaryEntry(entryId)
+      setData((current) => ({ ...current, entries: current.entries.filter((entry) => entry.id !== entryId) }))
+    } catch (error) {
+      console.error("Error al eliminar la entrada", error)
+      setDeleteError("No se pudo eliminar la entrada.")
     }
-  };
-
-  const handleDeleteDiary = async (entryId: string) => {
-    if (window.confirm("¿Estás seguro de que deseas eliminar esta entrada?")) {
-      try {
-        await deleteDiaryEntry(entryId);
-        // Refrescar las entradas localmente
-        if (game?.id) {
-          const entries = await getGameDiary(game.id);
-          setDiaryEntries(entries);
-        }
-      } catch (error) {
-        console.error("Error al eliminar la entrada:", error);
-      }
-    }
-  };
-
-  if (loading) {
-    return <div className="p-8 text-center text-muted">Cargando detalles del juego...</div>;
   }
 
+  if (loading) return <GameDetailSkeleton />
+  if (failed) return <LoadError message="No se pudo cargar el juego." />
   if (!game) {
     return (
-      <div className="flex flex-col items-center justify-center p-16 text-center gap-4">
-        <p className="text-muted text-lg">No se encontró este juego en tu colección.</p>
-        <Link href="/games">
-          <Button variant="outline">Volver a mis juegos</Button>
+      <EmptyState message="No se encontró este juego en tu colección.">
+        <Link href="/games" className={buttonVariants({ variant: "secondary" })}>
+          Volver a mis juegos
         </Link>
-      </div>
-    );
+      </EmptyState>
+    )
   }
 
-  // Helper variables to prevent crashing if some fields are undefined
-  const titulo = game.juego?.titulo || "Juego Sin Título"
-  const descripcion = game.juego?.descripcion || "Sin descripción disponible."
-  const plataforma = game.juego?.plataforma || "Todas"
-  const genero = game.juego?.genero || "General"
-  const portada = game.juego?.portada_url
-
-  // @ts-ignore - Guardado flexible previo
-  const fecha_inicio = game.fecha_inicio || "Desconocida"
-  // @ts-ignore
-  const hora_inicio = game.hora_inicio || "Desconocida"
+  const title = game.juego?.titulo || "Juego sin título"
+  const details = [
+    ["Horas jugadas", `${game.horas_jugadas || 0} h`],
+    ["Inicio", game.fecha_inicio ? `${formatDate(game.fecha_inicio)} ${game.hora_inicio || ""}` : "Sin fecha"],
+    ["Plataforma", game.juego?.plataforma || "Sin plataforma"],
+    ["Género", game.juego?.genero || "Sin género"],
+  ]
 
   return (
-    <div className="flex flex-col gap-6 font-sans">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link href="/games">
-            <Button variant="ghost" size="icon" className="rounded-full">
-              <ArrowLeft className="h-5 w-5" />
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        title={title}
+        back={{ href: "/games", label: "Volver a mis juegos" }}
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={() => setEditingGame(true)}>
+              <Edit aria-hidden="true" className="h-4 w-4" />
+              Editar
             </Button>
-          </Link>
-          <Badge variant="success" className="uppercase">{game.estado}</Badge>
-        </div>
-        <div className="flex items-center gap-3">
-          {syncError && (
-             <div className="hidden lg:block text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 rounded-lg animate-pulse mr-2">
-                {syncError}
-             </div>
-          )}
-          <AddToWishlistButton gameId={game.id_juego} />
-          <Button variant="outline" className="gap-2" onClick={() => setIsEditModalOpen(true)}>
-            <Edit className="h-4 w-4" />
-            <span className="hidden sm:inline">Editar</span>
-          </Button>
-        </div>
-      </div>
+            <AddToWishlistButton gameId={game.id_juego} />
+          </div>
+        }
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        {/* Sidebar/Cover Info */}
-        <div className="md:col-span-1 space-y-6">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+        <aside className="space-y-6">
           <GameHoloCover
-            title={titulo}
+            title={title}
             estado={game.estado}
-            portadaUrl={portada}
+            portadaUrl={game.juego?.portada_url}
             steamAppid={game.steam_appid ?? game.juego?.steam_appid}
           />
-
-          <Card>
-            <CardContent className="p-6 space-y-4">
-              <div>
-                <p className="text-xs text-soft font-medium uppercase tracking-wider mb-1">Horas Jugadas</p>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-5 w-5 text-violet-400" />
-                    <span className="text-2xl font-bold">{game.horas_jugadas || 0}</span>
-                  </div>
-                  {game.steam_appid && userData?.steamId && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-electric-blue hover:bg-electric-blue/10"
-                      onClick={handleSyncSteam}
-                      disabled={syncing}
-                      title="Sincronizar horas con Steam"
-                    >
-                      <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-                    </Button>
-                  )}
-                </div>
+          <dl className="space-y-4 rounded-xl border border-border bg-surface p-6">
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
+                <dd className="mt-1 font-medium">{value}</dd>
               </div>
+            ))}
+          </dl>
+        </aside>
 
-              <div>
-                <p className="text-xs text-soft font-medium uppercase tracking-wider mb-1">Inicio de la Partida</p>
-                <p className="text-sm font-medium text-foreground">{fecha_inicio} - {hora_inicio}</p>
-              </div>
-
-              <div>
-                <p className="text-xs text-soft font-medium uppercase tracking-wider mb-1">Plataforma & Género</p>
-                <p className="text-sm font-medium text-foreground">{plataforma}</p>
-                <p className="text-sm text-muted">{genero}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Main Content Area */}
-        <div className="md:col-span-2 space-y-6">
-          <div>
-            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground mb-2">{titulo}</h1>
-            <p className="text-lg text-muted leading-relaxed">{descripcion}</p>
+        <div className="space-y-8 md:col-span-2">
+          <div className="space-y-4">
+            <StatusBadge estado={game.estado} />
+            <p className="leading-relaxed text-muted">{game.juego?.descripcion || "Sin descripción."}</p>
+            {game.motivo_estado && (game.estado === "pausado" || game.estado === "abandonado") && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-4 text-sm">
+                <span className="font-semibold">Motivo: </span>
+                {game.motivo_estado}
+              </p>
+            )}
           </div>
 
-          {game.motivo_estado && (game.estado === 'pausado' || game.estado === 'abandonado') && (
-            <div className={`p-4 rounded-xl border flex gap-4 items-start ${game.estado === 'pausado'
-                ? 'bg-amber-500/10 border-amber-500/20 text-amber-200'
-                : 'bg-rose-500/10 border-rose-500/20 text-rose-200'
-              }`}>
-              <div className={`mt-1 p-1.5 rounded-lg ${game.estado === 'pausado' ? 'bg-amber-500/20' : 'bg-rose-500/20'
-                }`}>
-                <Edit className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest opacity-70 mb-1">
-                  Motivo de {game.estado}
-                </p>
-                <p className="text-sm font-medium italic">"{game.motivo_estado}"</p>
-              </div>
+          <section aria-label="Progreso" className="rounded-xl border border-border bg-surface p-6">
+            <div className="flex items-center justify-between gap-4">
+              <p className="display-title text-3xl">{game.progreso || 0}%</p>
+              {steam.canSync && (
+                <Button variant="ghost" size="sm" onClick={steam.sync} disabled={steam.syncing}>
+                  <RefreshCw aria-hidden="true" className={`h-4 w-4 ${steam.syncing ? "animate-spin" : ""}`} />
+                  {steam.syncing ? "Sincronizando" : "Sincronizar con Steam"}
+                </Button>
+              )}
             </div>
-          )}
-
-          {/* Progreso */}
-          <Card className="bg-card-bg border-border-color">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-semibold text-lg flex items-center gap-2">
-                  <Target className="h-5 w-5 text-electric-blue" /> Progreso General
-                </h3>
-                <div className="flex flex-col items-end">
-                  <span className="text-xl font-bold text-electric-blue">{game.progreso || 0}%</span>
-                  {game.steam_appid && (
-                    <span className="text-[10px] text-soft opacity-70 uppercase tracking-tighter flex items-center gap-1">
-                      <Trophy className="w-2.5 h-2.5" /> Basado en logros de Steam
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="h-2 w-full bg-card-bg rounded-full overflow-hidden mt-2 border border-border-color">
-                <div
-                  className="h-full bg-electric-blue rounded-full shadow-[0_0_10px_var(--color-electric-blue)]"
-                  style={{ width: `${game.progreso || 0}%` }}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Pestañas */}
-          <div className="flex gap-1 border-b border-border-color">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${activeTab === 'overview' ? 'border-electric-blue text-electric-blue' : 'border-transparent text-muted hover:text-foreground'}`}
-            >
-              Resumen
-            </button>
-            <button
-              onClick={() => setActiveTab('diary')}
-              className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${activeTab === 'diary' ? 'border-electric-blue text-electric-blue' : 'border-transparent text-muted hover:text-foreground'}`}
-            >
-              Diario ({diaryEntries.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('review')}
-              className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${activeTab === 'review' ? 'border-electric-blue text-electric-blue' : 'border-transparent text-muted hover:text-foreground'}`}
-            >
-              Evaluación final
-            </button>
-
-          </div>
-
-          <div className="py-2">
-            {activeTab === 'overview' && (
-              <div className="text-muted text-sm">
-                <p>Estás jugando actualmente a este título. Sigue actualizando el progreso y añadiendo entradas al diario para llevar un mejor registro de tu aventura.</p>
-              </div>
+            <ProgressBar value={game.progreso || 0} label="Progreso general" className="mt-3" />
+            {game.steam_appid && <p className="mt-2 text-xs text-muted">Basado en logros de Steam</p>}
+            {steam.error && (
+              <p role="status" className="mt-3 text-sm text-warning">
+                {steam.error}
+              </p>
             )}
-            {activeTab === 'diary' && (
-              <div className="space-y-4">
-                <div className="flex justify-between items-center">
-                  <h4 className="font-semibold text-foreground">Entradas del Diario</h4>
-                  <Link href="/diary/new">
-                    <Button size="sm" variant="outline" className="gap-2">
-                      <BookText className="h-4 w-4" /> Añadir Entrada
-                    </Button>
-                  </Link>
-                </div>
-                {diaryEntries.length === 0 ? (
-                  <div className="text-muted text-sm py-4">No hay entradas en el diario para este juego.</div>
-                ) : (
-                  diaryEntries.map((entry, i) => (
-                    <Card key={entry.id || i} className="bg-card-bg group">
-                      <CardContent className="p-4 relative">
-                        <div className="flex justify-between items-start mb-2 border-b border-border-color pb-2">
-                          <p className="text-xs text-muted font-medium bg-black/5 dark:bg-white/5 px-2 py-1 rounded w-fit">{entry.fecha}</p>
-                          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                            <button
-                              onClick={() => setEditingDiaryEntry(entry)}
-                              className="p-1.5 hover:bg-amber-500/20 text-muted hover:text-amber-400 rounded transition-colors"
-                              title="Editar entrada"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => entry.id && handleDeleteDiary(entry.id)}
-                              className="p-1.5 hover:bg-rose-500/20 text-muted hover:text-rose-400 rounded transition-colors"
-                              title="Eliminar entrada"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        <p className="text-sm text-foreground italic whitespace-pre-wrap mt-2">"{entry.contenido}"</p>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
+          </section>
 
+          <section aria-labelledby="diary-title">
+            <SectionHeader id="diary-title" title={`Diario (${entries.length})`} />
+            <div className="space-y-4">
+              <Link href="/diary/new" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                <PenLine aria-hidden="true" className="h-4 w-4" />
+                Añadir entrada
+              </Link>
+              <FormError message={deleteError} />
+              {entries.length === 0 ? (
+                <EmptyState message="Aún no hay entradas para este juego." />
+              ) : (
+                entries.map((entry) => (
+                  <DiaryEntryCard
+                    key={entry.id}
+                    entry={entry}
+                    onEdit={() => setEditingEntry(entry)}
+                    onDelete={() => entry.id && handleDeleteEntry(entry.id)}
+                  />
+                ))
+              )}
+            </div>
+          </section>
         </div>
       </div>
-      <EditGameModal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        game={game}
-        onSaved={() => {
-          // Recargar la pagina para ver los cambios
-          window.location.reload()
-        }}
-      />
-      {editingDiaryEntry && (
+
+      {editingGame && (
+        <EditGameModal game={game} onClose={() => setEditingGame(false)} onSaved={() => window.location.reload()} />
+      )}
+      {editingEntry && (
         <EditDiaryModal
-          isOpen={true}
-          entry={editingDiaryEntry}
-          onClose={() => setEditingDiaryEntry(null)}
-          onSaved={() => {
-            // Refresh entries
-            if (game?.id) {
-              getGameDiary(game.id).then(setDiaryEntries);
-            }
-            setEditingDiaryEntry(null);
+          entry={editingEntry}
+          onClose={() => setEditingEntry(null)}
+          onSaved={(changes) => {
+            setData((current) => ({
+              ...current,
+              entries: current.entries.map((entry) => (entry.id === editingEntry.id ? { ...entry, ...changes } : entry)),
+            }))
+            setEditingEntry(null)
           }}
         />
       )}

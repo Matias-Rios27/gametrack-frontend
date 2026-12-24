@@ -20,7 +20,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
-  loginWithSteam: (steamId: string) => Promise<void>;
+  loginWithSteam: () => Promise<void>;
   logout: () => Promise<void>;
   updateAvatar: (file: File) => Promise<string>;
 }
@@ -74,16 +74,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signOut(auth);
   };
 
-  const loginWithSteam = async (steamId: string) => {
-    const res = await fetch("/api/auth/steam/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ steamId }),
-    });
-    
+  // El servidor ya conoce la identidad por la cookie: el cliente no envía datos
+  const loginWithSteam = async () => {
+    const res = await fetch("/api/auth/steam/login", { method: "POST" });
     const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    
+    if (!res.ok) throw new Error(data.error);
     await signInWithCustomToken(auth, data.token);
   };
 

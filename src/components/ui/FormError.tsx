@@ -1,0 +1,9 @@
+// Mensaje de error anunciado a lectores de pantalla
+export function FormError({ message }: { message: string }) {
+  if (!message) return null
+  return (
+    <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
+      {message}
+    </p>
+  )
+}

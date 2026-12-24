@@ -53,7 +53,7 @@ export function StatsStrip({ completed, playing, localHours, steamHours, hasStea
         <Stat
           icon={Clock}
           label="Horas totales"
-          hint={hasSteam ? `${localHours} en GameTrack + ${steamHours} en Steam` : "Registradas en GameTrack"}
+          hint={hasSteam ? `${steamHours} en Steam + ${localHours} fuera de Steam` : "Registradas en GameTrack"}
         >
           <CountUp to={localHours + steamHours} separator="." duration={1.4} />
         </Stat>

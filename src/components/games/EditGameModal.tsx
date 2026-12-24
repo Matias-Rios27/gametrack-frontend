@@ -1,199 +1,152 @@
-"use client";
+"use client"
 
-import React, { useState } from 'react';
-import { X, Save, Edit3, Loader2 } from 'lucide-react';
-import { UsuarioJuego, Estado, updateGameAndUserGame } from '@/lib/services/games';
-import { Input } from '@/components/ui/Input';
+import { useState } from "react"
+import { useRouter } from "next/navigation"
+import { STATUS_LABELS } from "@/components/games/StatusBadge"
+import { Button } from "@/components/ui/Button"
+import { Field } from "@/components/ui/Field"
+import { FormError } from "@/components/ui/FormError"
+import { Input } from "@/components/ui/Input"
+import { Modal } from "@/components/ui/Modal"
+import { Select } from "@/components/ui/Select"
+import { Textarea } from "@/components/ui/Textarea"
+import { deleteUserGame, updateGameAndUserGame, type Estado, type UsuarioJuego } from "@/lib/services/games"
 
 interface EditGameModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  game: UsuarioJuego;
-  onSaved: () => void;
+  game: UsuarioJuego
+  onClose: () => void
+  onSaved: () => void
 }
 
-export default function EditGameModal({ isOpen, onClose, game, onSaved }: EditGameModalProps) {
-  const [loading, setLoading] = useState(false);
-  
-  // User game fields
-  const [estado, setEstado] = useState<Estado>(game.estado || 'jugando');
-  const [progreso, setProgreso] = useState<number>(game.progreso || 0);
-  const [horasJugadas, setHorasJugadas] = useState<number>(game.horas_jugadas || 0);
-  // @ts-ignore
-  const [fechaInicio, setFechaInicio] = useState<string>(game.fecha_inicio || "");
-  // @ts-ignore
-  const [horaInicio, setHoraInicio] = useState<string>(game.hora_inicio || "");
-  const [motivoEstado, setMotivoEstado] = useState<string>(game.motivo_estado || "");
+export default function EditGameModal({ game, onClose, onSaved }: EditGameModalProps) {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [form, setForm] = useState({
+    titulo: game.juego?.titulo || "",
+    portada_url: game.juego?.portada_url || "",
+    plataforma: game.juego?.plataforma || "",
+    genero: game.juego?.genero || "",
+    descripcion: game.juego?.descripcion || "",
+    estado: game.estado || "jugando",
+    progreso: game.progreso || 0,
+    horas_jugadas: game.horas_jugadas || 0,
+    fecha_inicio: game.fecha_inicio || "",
+    hora_inicio: game.hora_inicio || "",
+    motivo_estado: game.motivo_estado || "",
+  })
 
-  // Game fields
-  const [titulo, setTitulo] = useState<string>(game.juego?.titulo || "");
-  const [descripcion, setDescripcion] = useState<string>(game.juego?.descripcion || "");
-  const [portadaUrl, setPortadaUrl] = useState<string>(game.juego?.portada_url || "");
-  const [plataforma, setPlataforma] = useState<string>(game.juego?.plataforma || "");
-  const [genero, setGenero] = useState<string>(game.juego?.genero || "");
-
-  if (!isOpen) return null;
+  const set = (field: keyof typeof form, value: string | number) => setForm((prev) => ({ ...prev, [field]: value }))
+  const stopped = form.estado === "pausado" || form.estado === "abandonado"
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!game.id || !game.id_juego) return;
-    
-    setLoading(true);
+    e.preventDefault()
+    if (!game.id || !game.id_juego) return
+
+    const { titulo, portada_url, plataforma, genero, descripcion, ...tracking } = form
+    setBusy(true)
+    setError("")
     try {
-      await updateGameAndUserGame(
-        game.id,
-        game.id_juego,
-        {
-          estado,
-          progreso,
-          horas_jugadas: horasJugadas,
-          fecha_inicio: fechaInicio,
-          hora_inicio: horaInicio,
-          motivo_estado: motivoEstado
-        },
-        {
-          titulo,
-          descripcion,
-          portada_url: portadaUrl,
-          plataforma,
-          genero
-        }
-      );
-      onSaved();
-      onClose();
-    } catch (error) {
-      console.error("Error al actualizar juego:", error);
-    } finally {
-      setLoading(false);
+      await updateGameAndUserGame(game.id, game.id_juego, tracking, {
+        titulo,
+        portada_url,
+        plataforma,
+        genero,
+        descripcion,
+      })
+      onSaved()
+    } catch (err) {
+      console.error("Error al actualizar juego", err)
+      setError("No se pudieron guardar los cambios. Inténtalo de nuevo.")
+      setBusy(false)
     }
-  };
+  }
+
+  const handleDelete = async () => {
+    if (!game.id) return
+    if (!window.confirm(`¿Eliminar ${game.juego?.titulo || "este juego"} y sus entradas del diario? No se puede deshacer.`)) return
+
+    setBusy(true)
+    setError("")
+    try {
+      await deleteUserGame(game.id)
+      router.replace("/games")
+    } catch (err) {
+      console.error("Error al eliminar el juego", err)
+      setError("No se pudo eliminar el juego. Inténtalo de nuevo.")
+      setBusy(false)
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={!loading ? onClose : undefined} />
-      
-      <div className="glass-panel relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl border border-border-color bg-card-bg custom-scrollbar">
-        <div className="flex justify-between items-center mb-6 relative z-10 sticky top-0 bg-card-bg/95 py-2 backdrop-blur-md rounded-lg">
-          <h2 className="text-2xl font-bold flex items-center gap-2">
-            <Edit3 className="text-electric-blue w-6 h-6" />
-            Editar Juego Completo
-          </h2>
-          <button onClick={onClose} disabled={loading} className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-colors">
-            <X className="w-5 h-5 text-muted" />
-          </button>
+    <Modal title="Editar juego" onClose={onClose} busy={busy}>
+      <form onSubmit={handleSubmit} className="space-y-8">
+        <fieldset className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <legend className="mb-4 text-xs font-semibold uppercase tracking-wider text-muted">Seguimiento</legend>
+          <Field id="edit-estado" label="Estado">
+            <Select id="edit-estado" value={form.estado} onChange={(e) => set("estado", e.target.value as Estado)}>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field id="edit-progreso" label="Progreso (%)">
+            <Input id="edit-progreso" type="number" min={0} max={100} value={form.progreso} onChange={(e) => set("progreso", Number(e.target.value))} />
+          </Field>
+          <Field id="edit-horas" label="Horas jugadas">
+            <Input id="edit-horas" type="number" min={0} value={form.horas_jugadas} onChange={(e) => set("horas_jugadas", Number(e.target.value))} />
+          </Field>
+          <Field id="edit-fecha" label="Fecha de inicio">
+            <Input id="edit-fecha" type="date" value={form.fecha_inicio} onChange={(e) => set("fecha_inicio", e.target.value)} />
+          </Field>
+          <Field id="edit-hora" label="Hora de inicio">
+            <Input id="edit-hora" type="time" value={form.hora_inicio} onChange={(e) => set("hora_inicio", e.target.value)} />
+          </Field>
+          {stopped && (
+            <Field id="edit-motivo" label={`¿Por qué está ${form.estado}?`} className="md:col-span-2">
+              <Textarea id="edit-motivo" rows={2} value={form.motivo_estado} onChange={(e) => set("motivo_estado", e.target.value)} />
+            </Field>
+          )}
+        </fieldset>
+
+        {/* Datos del juego plegados: se editan poco */}
+        <details className="rounded-md border border-border p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Información del juego</summary>
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field id="edit-titulo" label="Título">
+              <Input id="edit-titulo" required value={form.titulo} onChange={(e) => set("titulo", e.target.value)} />
+            </Field>
+            <Field id="edit-portada" label="URL de la portada">
+              <Input id="edit-portada" type="url" value={form.portada_url} onChange={(e) => set("portada_url", e.target.value)} />
+            </Field>
+            <Field id="edit-plataforma" label="Plataforma">
+              <Input id="edit-plataforma" value={form.plataforma} onChange={(e) => set("plataforma", e.target.value)} />
+            </Field>
+            <Field id="edit-genero" label="Género">
+              <Input id="edit-genero" value={form.genero} onChange={(e) => set("genero", e.target.value)} />
+            </Field>
+            <Field id="edit-descripcion" label="Descripción o notas" className="md:col-span-2">
+              <Textarea id="edit-descripcion" rows={3} value={form.descripcion} onChange={(e) => set("descripcion", e.target.value)} />
+            </Field>
+          </div>
+        </details>
+
+        <FormError message={error} />
+
+        <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-5">
+          <Button variant="danger" onClick={handleDelete} disabled={busy} className="mr-auto">
+            Eliminar juego
+          </Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Guardando" : "Guardar cambios"}
+          </Button>
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-6 relative z-10">
-          
-          {/* Game Info Details */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold border-b border-border-color pb-2 text-electric-blue opacity-80">Información del Juego</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Título</label>
-                <Input value={titulo} onChange={(e) => setTitulo(e.target.value)} required className="bg-card-bg border-border-color text-foreground" />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">URL Portada</label>
-                <Input type="url" value={portadaUrl} onChange={(e) => setPortadaUrl(e.target.value)} className="bg-card-bg border-border-color text-foreground" />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Plataforma</label>
-                <Input value={plataforma} onChange={(e) => setPlataforma(e.target.value)} className="bg-card-bg border-border-color text-foreground" />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Género</label>
-                <Input value={genero} onChange={(e) => setGenero(e.target.value)} className="bg-card-bg border-border-color text-foreground" />
-              </div>
-            </div>
-            
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-foreground">Descripción / Notas</label>
-              <textarea 
-                rows={3}
-                value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value)}
-                className="w-full bg-card-bg border border-border-color text-foreground rounded-xl px-4 py-3 focus:outline-none focus:border-electric-blue focus:ring-1 focus:ring-electric-blue mt-1 resize-y min-h-[80px]"
-              />
-            </div>
-          </div>
-
-          {/* Tracking Details */}
-          <div className="space-y-4 pt-2">
-            <h3 className="text-lg font-semibold border-b border-border-color pb-2 text-electric-blue opacity-80">Seguimiento</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Estado</label>
-                <select 
-                  value={estado}
-                  onChange={(e) => setEstado(e.target.value as Estado)}
-                  className="w-full bg-card-bg border border-border-color text-foreground rounded-xl px-4 py-3 focus:outline-none focus:border-electric-blue focus:ring-1 focus:ring-electric-blue mt-1 hover:cursor-pointer"
-                >
-                  <option value="jugando">Jugando</option>
-                  <option value="pausado">Pausado</option>
-                  <option value="completado">Completado</option>
-                  <option value="abandonado">Abandonado</option>
-                </select>
-              </div>
-              
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Progreso (%)</label>
-                <input 
-                  type="number" min="0" max="100"
-                  value={progreso}
-                  onChange={(e) => setProgreso(Number(e.target.value))}
-                  className="w-full bg-card-bg border border-border-color text-foreground rounded-xl px-4 py-3 focus:outline-none focus:border-electric-blue focus:ring-1 focus:ring-electric-blue mt-1"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Horas Jugadas</label>
-                <input 
-                  type="number" min="0"
-                  value={horasJugadas}
-                  onChange={(e) => setHorasJugadas(Number(e.target.value))}
-                  className="w-full bg-card-bg border border-border-color text-foreground rounded-xl px-4 py-3 focus:outline-none focus:border-electric-blue focus:ring-1 focus:ring-electric-blue mt-1"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Fecha de Inicio</label>
-                <Input type="date" value={fechaInicio} onChange={(e) => setFechaInicio(e.target.value)} className="bg-card-bg border-border-color text-foreground [&::-webkit-calendar-picker-indicator]:filter [&::-webkit-calendar-picker-indicator]:invert" />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-foreground">Hora de Inicio</label>
-                <Input type="time" value={horaInicio} onChange={(e) => setHoraInicio(e.target.value)} className="bg-card-bg border-border-color text-foreground [&::-webkit-calendar-picker-indicator]:filter [&::-webkit-calendar-picker-indicator]:invert" />
-              </div>
-
-              {(estado === "pausado" || estado === "abandonado") && (
-                <div className="space-y-2 md:col-span-2 lg:col-span-3">
-                  <label className="text-sm font-semibold text-foreground">
-                    ¿Por qué está {estado === "pausado" ? "Pausado" : "Abandonado"}?
-                  </label>
-                  <textarea 
-                    rows={2}
-                    value={motivoEstado}
-                    onChange={(e) => setMotivoEstado(e.target.value)}
-                    placeholder={estado === "pausado" ? "Ej: Esperando DLC, juego muy largo..." : "Ej: No me gustó la historia, muchos bugs..."}
-                    className="w-full bg-card-bg border border-border-color text-foreground rounded-xl px-4 py-3 focus:outline-none focus:border-electric-blue focus:ring-1 focus:ring-electric-blue mt-1 resize-y"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="pt-6 flex justify-end gap-3 z-10 relative mt-4 border-t border-border-color pt-4">
-            <button type="button" onClick={onClose} disabled={loading} className="px-5 py-2.5 text-muted hover:text-foreground transition-colors font-semibold">
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading} className="flex items-center gap-2 px-6 py-2.5 bg-electric-blue text-black font-bold rounded-xl hover:bg-electric-blue/90 transition-all shadow-[0_0_15px_rgba(var(--color-electric-blue),0.3)] disabled:opacity-50">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              Guardar Todos los Cambios
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
+      </form>
+    </Modal>
+  )
 }

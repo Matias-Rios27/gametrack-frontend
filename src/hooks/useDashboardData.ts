@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { useAuth } from "@/context/AuthContext"
 import { getUserGames, type UsuarioJuego } from "@/lib/services/games"
 import { getUserWishlist, type WishlistItem } from "@/lib/services/wishlist"
-import { fetchSteamLibrary, toHours, type SteamOwnedGame } from "@/lib/steam"
+import { fetchSteamLibrary, hoursOutsideSteam, toHours, type SteamOwnedGame } from "@/lib/steam"
 
 export interface DashboardData {
   loading: boolean
@@ -57,7 +57,7 @@ export function useDashboardData(): DashboardData {
           loading: false,
           activeGames: games.filter((g) => g.estado === "jugando").sort((a, b) => lastActivity(b) - lastActivity(a)),
           completedCount: games.filter((g) => g.estado === "completado").length,
-          localHours: games.reduce((acc, g) => acc + (g.horas_jugadas || 0), 0),
+          localHours: hoursOutsideSteam(games, steamLibrary),
           steamHours: toHours(steamLibrary.reduce((acc, g) => acc + (g.playtime_forever || 0), 0)),
           steamLibrary: [...steamLibrary].sort((a, b) => b.playtime_forever - a.playtime_forever),
           priorityWishlist: wishlist.filter((w) => w.prioridad === "alta"),

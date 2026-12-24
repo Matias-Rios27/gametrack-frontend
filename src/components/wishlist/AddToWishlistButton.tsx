@@ -1,22 +1,70 @@
-"use client";
+"use client"
 
-import React, { useState } from 'react';
-import { Heart } from 'lucide-react';
+import { useEffect, useState } from "react"
+import { Heart } from "lucide-react"
+import { Button } from "@/components/ui/Button"
+import { useAuth } from "@/context/AuthContext"
+import { addWishlistItem, getUserWishlist, removeFromWishlist } from "@/lib/services/wishlist"
 
+// Agrega o quita el juego de la wishlist del usuario
 export default function AddToWishlistButton({ gameId }: { gameId: string }) {
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const { user } = useAuth()
+  const [itemId, setItemId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+
+    getUserWishlist(user.uid)
+      .then((list) => {
+        if (cancelled) return
+        setItemId(list.find((item) => item.id_juego === gameId)?.id ?? null)
+        setBusy(false)
+      })
+      .catch((error) => {
+        console.error("Error al consultar la wishlist", error)
+        if (!cancelled) setBusy(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [user, gameId])
+
+  const toggle = async () => {
+    if (!user) return
+    setBusy(true)
+    setFailed(false)
+    try {
+      if (itemId) {
+        await removeFromWishlist(itemId)
+        setItemId(null)
+      } else {
+        setItemId(await addWishlistItem({ id_usuario: user.uid, id_juego: gameId, prioridad: "media" }))
+      }
+    } catch (error) {
+      console.error("Error al actualizar la wishlist", error)
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const label = itemId ? "Quitar de wishlist" : "Añadir a wishlist"
 
   return (
-    <button
-      onClick={() => setIsWishlisted(!isWishlisted)}
-      className={`flex items-center gap-2 px-6 py-3 font-bold rounded-xl transition-all ${
-        isWishlisted 
-          ? 'bg-neon-green/10 text-neon-green border border-neon-green shadow-[0_0_15px_rgba(57,255,20,0.3)]' 
-          : 'bg-card-bg text-foreground hover:bg-black/5 dark:hover:bg-white/5 border border-border-color'
-      }`}
-    >
-      <Heart className={`w-5 h-5 transition-transform ${isWishlisted ? 'fill-neon-green scale-110' : 'scale-100'}`} />
-      {isWishlisted ? 'On Wishlist' : 'Add to Wishlist'}
-    </button>
-  );
+    <div className="flex items-center gap-3">
+      {failed && (
+        <p role="alert" className="text-xs text-danger">
+          No se pudo actualizar la wishlist
+        </p>
+      )}
+      <Button variant="secondary" onClick={toggle} disabled={busy} aria-label={label}>
+        <Heart aria-hidden="true" className={`h-4 w-4 ${itemId ? "fill-primary text-primary-text" : ""}`} />
+        <span className="hidden sm:inline">{label}</span>
+      </Button>
+    </div>
+  )
 }

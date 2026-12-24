@@ -1,18 +1,13 @@
-import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto"
+import { NextResponse } from "next/server"
+import { cookieOptions, FLOW_SECONDS, LINK_COOKIE, STATE_COOKIE, steamLoginUrl } from "@/lib/steam-auth"
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const host = request.headers.get("host");
-  const protocol = host?.includes("localhost") ? "http" : "https";
-  const returnTo = `${protocol}://${host}/api/auth/steam/callback`;
-
-  const steamOpenIdUrl = new URL("https://steamcommunity.com/openid/login");
-  steamOpenIdUrl.searchParams.set("openid.ns", "http://specs.openid.net/auth/2.0");
-  steamOpenIdUrl.searchParams.set("openid.mode", "checkid_setup");
-  steamOpenIdUrl.searchParams.set("openid.return_to", returnTo);
-  steamOpenIdUrl.searchParams.set("openid.realm", `${protocol}://${host}`);
-  steamOpenIdUrl.searchParams.set("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select");
-  steamOpenIdUrl.searchParams.set("openid.claimed_id", "http://specs.openid.net/auth/2.0/identifier_select");
-
-  return NextResponse.redirect(steamOpenIdUrl.toString());
+// Inicio de sesión con Steam
+export function GET() {
+  const state = randomUUID()
+  const response = NextResponse.redirect(steamLoginUrl(state))
+  response.cookies.set({ ...STATE_COOKIE, value: state, ...cookieOptions(FLOW_SECONDS) })
+  // Una vinculación abandonada no debe convertir este inicio de sesión en vinculación
+  response.cookies.delete(LINK_COOKIE)
+  return response
 }
