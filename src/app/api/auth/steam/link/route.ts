@@ -1,28 +1,14 @@
 import { randomUUID } from "node:crypto"
 import { NextResponse } from "next/server"
+import { fail, readSession, requireAdmin } from "@/lib/api-auth"
 import {
   cookieOptions,
   FLOW_SECONDS,
   LINK_COOKIE,
-  requireAdmin,
   STATE_COOKIE,
   steamLoginUrl,
   unlinkSteam,
 } from "@/lib/steam-auth"
-
-const fail = (error: string, status: number) => NextResponse.json({ error }, { status })
-
-// El usuario se identifica con su token de Firebase, nunca con un dato del cuerpo
-async function readSession(request: Request) {
-  const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1]
-  if (!token) return null
-  try {
-    const { uid } = await requireAdmin().auth.verifyIdToken(token)
-    return { uid, token }
-  } catch {
-    return null
-  }
-}
 
 // Prepara la vinculación y devuelve la URL de Steam
 export async function POST(request: Request) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 // Carga datos asíncronos; "load" debe ser estable (useCallback o useMemo) y null cuando no hay nada que pedir
 export function useLoad<T>(load: (() => Promise<T>) | null) {
@@ -9,6 +9,9 @@ export function useLoad<T>(load: (() => Promise<T>) | null) {
     data: null,
     failed: false,
   })
+  const [version, setVersion] = useState(0)
+  // Vuelve a pedir los datos sin ocultar los actuales
+  const reload = useCallback(() => setVersion((current) => current + 1), [])
 
   useEffect(() => {
     if (!load) return
@@ -26,10 +29,13 @@ export function useLoad<T>(load: (() => Promise<T>) | null) {
     return () => {
       cancelled = true
     }
-  }, [load])
+  }, [load, version])
 
-  const setData = (update: (data: T) => T) =>
-    setResult((current) => (current.data === null ? current : { ...current, data: update(current.data) }))
+  const setData = useCallback(
+    (update: (data: T) => T) =>
+      setResult((current) => (current.data === null ? current : { ...current, data: update(current.data) })),
+    []
+  )
 
-  return { data: result.data, failed: result.failed, loading: load !== null && result.source !== load, setData }
+  return { data: result.data, failed: result.failed, loading: load !== null && result.source !== load, setData, reload }
 }

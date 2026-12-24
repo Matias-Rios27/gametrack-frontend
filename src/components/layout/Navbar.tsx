@@ -43,6 +43,7 @@ export function Navbar() {
       links: [
         { label: "Inicio", href: "/" },
         { label: "Mis juegos", href: "/games" },
+        { label: "Mi línea de juego", href: "/timeline" },
         { label: "Añadir juego", href: addGameHref },
       ],
     },

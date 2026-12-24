@@ -15,21 +15,17 @@ import { ProgressBar } from "@/components/ui/ProgressBar"
 import { Select } from "@/components/ui/Select"
 import { useAuth } from "@/context/AuthContext"
 import { useLoad } from "@/hooks/useLoad"
+import { coverOf, titleOf } from "@/lib/game-display"
 import { getUserGames, type Estado, type UsuarioJuego } from "@/lib/services/games"
-import { steamCoverUrl } from "@/lib/steam"
-
-// Búsqueda sin distinguir mayúsculas ni tildes
-const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+import { normalizeText } from "@/lib/text"
 
 function GameCard({ game }: { game: UsuarioJuego }) {
-  const title = game.juego?.titulo || "Juego sin título"
-  const appid = game.steam_appid ?? game.juego?.steam_appid
-  const cover = game.juego?.portada_url || (appid ? steamCoverUrl(appid) : null)
+  const title = titleOf(game)
 
   return (
     <Link href={`/games/${game.id}`} className="group block rounded-lg">
       <div className="transition-transform duration-200 group-hover:-translate-y-0.5">
-        <GameCover src={cover} title={title} decorative className="aspect-[2/3] border border-border group-hover:border-primary/70" />
+        <GameCover src={coverOf(game)} title={title} decorative className="aspect-[2/3] border border-border group-hover:border-primary/70" />
       </div>
       <h2 className="mt-3 truncate font-semibold">{title}</h2>
       <div className="mt-2 flex items-center justify-between gap-2">
@@ -53,7 +49,7 @@ export default function GamesPage() {
   const visible = (games ?? []).filter(
     (game) =>
       (status === "todos" || game.estado === status) &&
-      normalize(game.juego?.titulo || "").includes(normalize(search.trim()))
+      normalizeText(game.juego?.titulo || "").includes(normalizeText(search.trim()))
   )
 
   const addLink = (

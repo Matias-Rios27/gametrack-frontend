@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button"
 import { LoadingRegion, Skeleton } from "@/components/ui/Skeleton"
 import { SteamIcon } from "@/components/ui/SteamIcon"
 import { useAuth } from "@/context/AuthContext"
+import { authFetch } from "@/lib/auth-fetch"
 
 // Resultado que devuelve el retorno de Steam en la URL
 const STATUS_MESSAGES: Record<string, { text: string; failed: boolean }> = {
@@ -15,25 +16,13 @@ const STATUS_MESSAGES: Record<string, { text: string; failed: boolean }> = {
 }
 
 function SteamLinkContent() {
-  const { user, userData } = useAuth()
+  const { userData } = useAuth()
   const status = useSearchParams().get("steam")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
   const message = error ? { text: error, failed: true } : status ? STATUS_MESSAGES[status] : undefined
   const linked = Boolean(userData?.steamId)
-
-  // Llama a la ruta de vinculación identificandose con el token de Firebase
-  const callLinkApi = async (method: "POST" | "DELETE") => {
-    if (!user) throw new Error("Debes iniciar sesión")
-    const res = await fetch("/api/auth/steam/link", {
-      method,
-      headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error)
-    return data
-  }
 
   const run = async (action: () => Promise<void>) => {
     setError("")
@@ -48,13 +37,13 @@ function SteamLinkContent() {
 
   const handleLink = () =>
     run(async () => {
-      const { url } = await callLinkApi("POST")
+      const { url } = await authFetch<{ url: string }>("/api/auth/steam/link", { method: "POST" })
       window.location.assign(url)
     })
 
   const handleUnlink = () =>
     run(async () => {
-      await callLinkApi("DELETE")
+      await authFetch("/api/auth/steam/link", { method: "DELETE" })
       // Recarga sin el resultado anterior en la URL
       window.location.replace("/profile")
     })

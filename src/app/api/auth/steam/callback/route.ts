@@ -5,11 +5,11 @@ import {
   createSteamToken,
   LINK_COOKIE,
   linkSteam,
-  requireAdmin,
   STATE_COOKIE,
   STEAM_COOKIE,
   verifySteamId,
 } from "@/lib/steam-auth"
+import { requireAdmin } from "@/lib/api-auth"
 
 const redirectTo = (path: string) => NextResponse.redirect(appUrl(path))
 

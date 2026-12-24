@@ -5,8 +5,8 @@ export async function GET(request: Request) {
   const steamid = searchParams.get("steamid");
   const appid = searchParams.get("appid");
 
-  if (!steamid || !appid) {
-    return NextResponse.json({ error: "Missing steamid or appid parameter" }, { status: 400 });
+  if (!steamid || !/^\d{17}$/.test(steamid) || !appid || !/^\d{1,10}$/.test(appid)) {
+    return NextResponse.json({ error: "Invalid steamid or appid parameter" }, { status: 400 });
   }
 
   const apiKey = process.env.STEAM_API_KEY;
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
 
   try {
     const response = await fetch(
-      `http://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?key=${apiKey}&steamid=${steamid}&appid=${appid}&format=json`
+      `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?key=${apiKey}&steamid=${steamid}&appid=${appid}&format=json`
     );
 
     if (!response.ok) {
@@ -27,11 +27,9 @@ export async function GET(request: Request) {
         }, { status: 200 }); // Returning 200 so the frontend can handle the logic without a console error
       }
       
-      const errorText = await response.text();
       return NextResponse.json({ 
         error: "STEAM_API_ERROR", 
-        message: "Error de la API de Steam",
-        details: errorText 
+        message: "Error de la API de Steam" 
       }, { status: 200 });
     }
 
@@ -42,7 +40,7 @@ export async function GET(request: Request) {
     }
 
     const achievements = data.playerstats.achievements || [];
-    const achievedCount = achievements.filter((a: any) => a.achieved === 1).length;
+    const achievedCount = achievements.filter((a: { achieved: number }) => a.achieved === 1).length;
     const totalCount = achievements.length;
 
     return NextResponse.json({
@@ -51,7 +49,8 @@ export async function GET(request: Request) {
       percentage: totalCount > 0 ? Math.round((achievedCount / totalCount) * 100) : 0,
       achievements: achievements
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    console.error("Error al obtener los logros de Steam:", error);
+    return NextResponse.json({ error: "STEAM_API_ERROR" }, { status: 500 });
   }
 }

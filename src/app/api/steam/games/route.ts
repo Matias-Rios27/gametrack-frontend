@@ -4,8 +4,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const steamid = searchParams.get("steamid");
 
-  if (!steamid) {
-    return NextResponse.json({ error: "Missing steamid parameter" }, { status: 400 });
+  if (!steamid || !/^\d{17}$/.test(steamid)) {
+    return NextResponse.json({ error: "Invalid steamid parameter" }, { status: 400 });
   }
 
   const apiKey = process.env.STEAM_API_KEY;
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
   try {
     const response = await fetch(
-      `http://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${apiKey}&steamid=${steamid}&format=json&include_appinfo=1&include_played_free_games=1`
+      `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${apiKey}&steamid=${steamid}&format=json&include_appinfo=1&include_played_free_games=1`
     );
 
     if (!response.ok) {
@@ -24,7 +24,8 @@ export async function GET(request: Request) {
 
     const data = await response.json();
     return NextResponse.json(data);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    console.error("Error al obtener la biblioteca de Steam:", error);
+    return NextResponse.json({ error: "Failed to fetch steam games" }, { status: 500 });
   }
 }

@@ -10,7 +10,8 @@ import {
   query, 
   where 
 } from "firebase/firestore";
-import { Juego, addUserGame, getGameSummary, getUserGames, withSummaries } from "./games";
+import { titleKey } from "@/lib/text";
+import { Juego, addGame, addUserGame, getGameSummary, getUserGames, withSummaries } from "./games";
 
 const WISHLIST_COLLECTION = "wishlist";
 
@@ -40,6 +41,22 @@ export const getUserWishlist = async (userId: string): Promise<WishlistItem[]> =
   const q = query(collection(db, WISHLIST_COLLECTION), where("id_usuario", "==", userId));
   const querySnapshot = await getDocs(q);
   return withSummaries<WishlistItem>(querySnapshot.docs);
+};
+
+// Añade un juego que aún no está en el catálogo, sin repetirlo en la lista
+export const addGameToWishlist = async (
+  userId: string,
+  game: { titulo: string; portada_url?: string | null; steam_appid?: number | null }
+) => {
+  const list = await getUserWishlist(userId);
+  if (list.some((item) => titleKey(item.juego?.titulo || "") === titleKey(game.titulo))) return;
+
+  const gameId = await addGame({
+    titulo: game.titulo,
+    ...(game.portada_url && { portada_url: game.portada_url }),
+    steam_appid: game.steam_appid ?? null,
+  });
+  await addWishlistItem({ id_usuario: userId, id_juego: gameId, prioridad: "media" });
 };
 
 export const updateWishlistPriority = async (wishlistId: string, priority: Prioridad) => {

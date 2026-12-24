@@ -21,17 +21,6 @@ export const steamStoreUrl = (appid: number) => `https://store.steampowered.com/
 // Minutos a horas enteras
 export const toHours = (minutes: number) => Math.floor(minutes / 60)
 
-// Horas registradas en la app que Steam no cuenta: evita sumar dos veces un juego importado
-export function hoursOutsideSteam(
-  games: { horas_jugadas?: number; steam_appid?: number | null }[],
-  library: SteamOwnedGame[]
-) {
-  const owned = new Set(library.map((game) => game.appid))
-  return games
-    .filter((game) => !(game.steam_appid && owned.has(game.steam_appid)))
-    .reduce((total, game) => total + (game.horas_jugadas || 0), 0)
-}
-
 // Juegos populares para el fondo cuando el usuario no tiene Steam vinculado
 export const FEATURED_APPIDS = [
   1245620, 1091500, 292030, 1174180, 413150, 1145360, 367520, 271590, 814380, 1086940,

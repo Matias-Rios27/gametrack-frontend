@@ -11,6 +11,8 @@ interface StatsStripProps {
   localHours: number
   steamHours: number
   hasSteam: boolean
+  psnHours: number
+  hasPsn: boolean
   spentUsd: number
   steamGames: number
 }
@@ -34,7 +36,14 @@ function Stat({ icon: Icon, label, hint, children }: { icon: LucideIcon; label: 
 }
 
 // Franja de estadisticas con contadores animados
-export function StatsStrip({ completed, playing, localHours, steamHours, hasSteam, spentUsd, steamGames }: StatsStripProps) {
+export function StatsStrip({ completed, playing, localHours, steamHours, hasSteam, psnHours, hasPsn, spentUsd, steamGames }: StatsStripProps) {
+  // Desglose de las horas por biblioteca
+  const sources = [hasSteam && "Steam", hasPsn && "PlayStation"].filter(Boolean)
+  const hoursHint = sources.length
+    ? [hasSteam && `${steamHours} en Steam`, hasPsn && `${psnHours} en PlayStation`, `${localHours} fuera de ${sources.join(" y ")}`]
+        .filter(Boolean)
+        .join(" + ")
+    : "Registradas en GameTrack"
   const [currency, setCurrency] = useState<Currency>("USD")
   const spent = currency === "USD" ? spentUsd : spentUsd * CLP_PER_USD
 
@@ -50,12 +59,8 @@ export function StatsStrip({ completed, playing, localHours, steamHours, hasStea
         <Stat icon={Gamepad2} label="Jugando ahora">
           <CountUp to={playing} duration={1.2} />
         </Stat>
-        <Stat
-          icon={Clock}
-          label="Horas totales"
-          hint={hasSteam ? `${steamHours} en Steam + ${localHours} fuera de Steam` : "Registradas en GameTrack"}
-        >
-          <CountUp to={localHours + steamHours} separator="." duration={1.4} />
+        <Stat icon={Clock} label="Horas totales" hint={hoursHint}>
+          <CountUp to={localHours + steamHours + psnHours} separator="." duration={1.4} />
         </Stat>
         <Stat icon={Wallet} label="Gasto estimado en Steam" hint={`Basado en ${steamGames} juegos`}>
           <CountUp to={spent} separator="." prefix={currency === "USD" ? "US$ " : "CLP$ "} duration={1.4} />

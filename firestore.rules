@@ -10,17 +10,17 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    // Los campos de Steam solo los escribe el servidor (Admin SDK no pasa por estas reglas)
-    function steamFields() {
-      return ['steamId', 'steamName', 'steamAvatar'];
+    // Los campos de cuentas vinculadas solo los escribe el servidor (Admin SDK no pasa por estas reglas)
+    function linkedFields() {
+      return ['steamId', 'steamName', 'steamAvatar', 'psnId', 'psnAccountId', 'psnAvatar'];
     }
 
     match /users/{userId} {
       allow read: if isUser(userId);
       allow create: if isUser(userId)
-        && !request.resource.data.keys().hasAny(steamFields());
+        && !request.resource.data.keys().hasAny(linkedFields());
       allow update: if isUser(userId)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(steamFields());
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(linkedFields());
     }
 
     // Catálogo sin dueño: cualquier usuario con sesión puede editar un juego (pendiente)

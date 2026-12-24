@@ -34,6 +34,8 @@ export default function EditGameModal({ game, onClose, onSaved }: EditGameModalP
     fecha_inicio: game.fecha_inicio || "",
     hora_inicio: game.hora_inicio || "",
     motivo_estado: game.motivo_estado || "",
+    saga_nombre: game.saga_nombre || "",
+    saga_orden: game.saga_orden ?? ("" as number | ""),
   })
 
   const set = (field: keyof typeof form, value: string | number) => setForm((prev) => ({ ...prev, [field]: value }))
@@ -43,11 +45,20 @@ export default function EditGameModal({ game, onClose, onSaved }: EditGameModalP
     e.preventDefault()
     if (!game.id || !game.id_juego) return
 
-    const { titulo, portada_url, plataforma, genero, descripcion, ...tracking } = form
+    const { titulo, portada_url, plataforma, genero, descripcion, saga_nombre, saga_orden, ...tracking } = form
+    const sagaName = saga_nombre.trim()
+    const sagaOrder = Number(saga_orden) || null
+    // Solo se guarda lo corregido; con otro nombre la saga pasa a ser manual
+    const saga =
+      sagaName !== (game.saga_nombre ?? "")
+        ? { saga_id: null, saga_nombre: sagaName || null, saga_orden: sagaOrder, saga_total: null }
+        : sagaOrder !== (game.saga_orden ?? null)
+          ? { saga_orden: sagaOrder }
+          : {}
     setBusy(true)
     setError("")
     try {
-      await updateGameAndUserGame(game.id, game.id_juego, tracking, {
+      await updateGameAndUserGame(game.id, game.id_juego, { ...tracking, ...saga }, {
         titulo,
         portada_url,
         plataforma,
@@ -110,6 +121,18 @@ export default function EditGameModal({ game, onClose, onSaved }: EditGameModalP
             </Field>
           )}
         </fieldset>
+
+        <details className="rounded-md border border-border p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Saga</summary>
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-[1fr_8rem]">
+            <Field id="edit-saga" label="Nombre de la saga">
+              <Input id="edit-saga" value={form.saga_nombre} onChange={(e) => set("saga_nombre", e.target.value)} />
+            </Field>
+            <Field id="edit-saga-orden" label="Número">
+              <Input id="edit-saga-orden" type="number" min={1} value={form.saga_orden} onChange={(e) => set("saga_orden", e.target.value)} />
+            </Field>
+          </div>
+        </details>
 
         {/* Datos del juego plegados: se editan poco */}
         <details className="rounded-md border border-border p-4">

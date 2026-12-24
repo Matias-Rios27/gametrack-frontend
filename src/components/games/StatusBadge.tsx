@@ -6,9 +6,10 @@ export const STATUS_LABELS: Record<Estado, string> = {
   pausado: "Pausado",
   completado: "Completado",
   abandonado: "Abandonado",
+  pendiente: "Por jugar",
 }
 
-const VARIANTS = { jugando: "success", pausado: "warning", completado: "info", abandonado: "danger" } as const
+const VARIANTS = { jugando: "success", pausado: "warning", completado: "info", abandonado: "danger", pendiente: "outline" } as const
 
 export function StatusBadge({ estado, className }: { estado: Estado; className?: string }) {
   return (

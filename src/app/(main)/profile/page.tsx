@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LogOut, Settings } from "lucide-react"
 import { AvatarUpload } from "@/components/profile/AvatarUpload"
+import { PsnLinkSection } from "@/components/profile/PsnLinkSection"
 import { RecentActivity, type Activity } from "@/components/profile/RecentActivity"
 import { SteamLinkSection } from "@/components/profile/SteamLinkSection"
 import { Button, buttonVariants } from "@/components/ui/Button"
@@ -112,6 +113,7 @@ export default function ProfilePage() {
 
       <RecentActivity items={data.activities} />
       <SteamLinkSection />
+      <PsnLinkSection />
     </div>
   )
 }

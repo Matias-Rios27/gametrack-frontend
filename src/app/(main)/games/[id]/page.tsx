@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useCallback, useState } from "react"
+import { use, useCallback, useMemo, useState } from "react"
 import Link from "next/link"
 import { Edit, PenLine, RefreshCw } from "lucide-react"
 import { DiaryEntryCard } from "@/components/diary/DiaryEntryCard"
@@ -8,6 +8,7 @@ import EditDiaryModal from "@/components/diary/EditDiaryModal"
 import EditGameModal from "@/components/games/EditGameModal"
 import { GameHoloCover } from "@/components/games/GameHoloCover"
 import { StatusBadge } from "@/components/games/StatusBadge"
+import { SagaPanel } from "@/components/timeline/SagaPanel"
 import { Button, buttonVariants } from "@/components/ui/Button"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { FormError } from "@/components/ui/FormError"
@@ -19,10 +20,11 @@ import { SectionHeader } from "@/components/ui/SectionHeader"
 import AddToWishlistButton from "@/components/wishlist/AddToWishlistButton"
 import { useAuth } from "@/context/AuthContext"
 import { useLoad } from "@/hooks/useLoad"
+import { useSagaDetection } from "@/hooks/useSagaDetection"
 import { useSteamSync } from "@/hooks/useSteamSync"
 import { formatDate } from "@/lib/dates"
 import { deleteDiaryEntry, getGameDiary, type DiarioEntry } from "@/lib/services/diary"
-import { getUserGame } from "@/lib/services/games"
+import { getUserGame, type SagaFields } from "@/lib/services/games"
 
 export default function GameDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -43,11 +45,19 @@ export default function GameDetailPage({ params }: { params: Promise<{ id: strin
   const onSynced = useCallback(
     (stats: { horas_jugadas: number; progreso?: number }) =>
       setData((current) => ({ ...current, game: current.game && { ...current.game, ...stats } })),
-    // setData solo actualiza el estado: no depende del render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [setData]
   )
   const steam = useSteamSync(game, userData?.steamId, onSynced)
+
+  const onDetected = useCallback(
+    (updates: Map<string, SagaFields>) =>
+      setData((current) => ({ ...current, game: current.game && { ...current.game, ...updates.get(current.game.id!) } })),
+    [setData]
+  )
+  useSagaDetection(
+    useMemo(() => (game ? [game] : null), [game]),
+    onDetected
+  )
 
   const handleDeleteEntry = async (entryId: string) => {
     if (!window.confirm("¿Eliminar esta entrada del diario?")) return
@@ -145,6 +155,13 @@ export default function GameDetailPage({ params }: { params: Promise<{ id: strin
               </p>
             )}
           </section>
+
+          {game.saga_nombre && (
+            <section aria-labelledby="saga-title">
+              <SectionHeader id="saga-title" title={`Saga ${game.saga_nombre}`} />
+              <SagaPanel sagaId={game.saga_id} name={game.saga_nombre} />
+            </section>
+          )}
 
           <section aria-labelledby="diary-title">
             <SectionHeader id="diary-title" title={`Diario (${entries.length})`} />

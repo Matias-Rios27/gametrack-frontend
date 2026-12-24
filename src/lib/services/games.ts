@@ -1,4 +1,5 @@
 import { auth, db } from "../firebase";
+import { findOwned } from "@/lib/library";
 import { 
   collection, 
   doc, 
@@ -9,6 +10,7 @@ import {
   deleteDoc, 
   query, 
   where,
+  writeBatch,
   type QueryDocumentSnapshot
 } from "firebase/firestore";
 
@@ -25,7 +27,7 @@ export interface Juego {
   steam_appid?: number | null;
 }
 
-export type Estado = 'jugando' | 'pausado' | 'completado' | 'abandonado';
+export type Estado = 'jugando' | 'pausado' | 'completado' | 'abandonado' | 'pendiente';
 
 export interface UsuarioJuego {
   id?: string;
@@ -41,7 +43,18 @@ export interface UsuarioJuego {
   steam_appid?: number | null;
   updatedAt?: string;
   createdAt?: string;
+  // Posición en la línea de juego
+  orden_linea?: number;
+  // saga_id sin definir: aún sin revisar; null: sin saga o escrita a mano
+  saga_id?: string | null;
+  saga_nombre?: string | null;
+  saga_orden?: number | null;
+  saga_total?: number | null;
+  igdb_id?: number | null;
+  psn_id?: string | null;
 }
+
+export type SagaFields = Pick<UsuarioJuego, "saga_id" | "saga_nombre" | "saga_orden" | "saga_total" | "igdb_id">;
 
 // -- JUEGOS GLOBALES --
 export const addGame = async (gameData: Omit<Juego, 'id'>) => {
@@ -160,6 +173,68 @@ export const updateUserGameStatus = async (userGameId: string, status: Estado, p
   if (hours !== undefined) updateData.horas_jugadas = hours;
   
   await updateDoc(docRef, updateData);
+};
+
+// Guarda el orden de la línea; no toca updatedAt porque reordenar no es actividad
+export const saveTimelineOrder = async (userGameIds: string[]) => {
+  const batch = writeBatch(db);
+  userGameIds.forEach((id, index) => batch.update(doc(db, USUARIO_JUEGOS_COLLECTION, id), { orden_linea: index }));
+  await batch.commit();
+};
+
+// Pone un juego de la colección en la cola de la línea
+export const queueUserGame = async (userGameId: string, position: number) => {
+  await updateDoc(doc(db, USUARIO_JUEGOS_COLLECTION, userGameId), {
+    estado: "pendiente",
+    orden_linea: position,
+    updatedAt: new Date().toISOString()
+  });
+};
+
+// Guarda la saga detectada; no cuenta como actividad
+export const saveSagaFields = async (userGameId: string, fields: SagaFields) => {
+  await updateDoc(doc(db, USUARIO_JUEGOS_COLLECTION, userGameId), { ...fields });
+};
+
+export interface ImportedGame {
+  titulo: string;
+  portada_url?: string | null;
+  plataforma?: string;
+  steam_appid?: number | null;
+  psn_id?: string | null;
+  igdb_id?: number | null;
+  horas?: number;
+}
+
+// Lleva a la línea un juego de una biblioteca o de una saga, sin duplicarlo
+export const importGame = async (userId: string, game: ImportedGame, saga: SagaFields = {}) => {
+  const games = await getUserGames(userId);
+  const position = games.filter((item) => item.estado === "jugando" || item.estado === "pendiente").length;
+  const owned = findOwned(games, { name: game.titulo, steamAppid: game.steam_appid, psnId: game.psn_id, igdbId: game.igdb_id });
+
+  if (owned) {
+    if (owned.estado !== "jugando" && owned.estado !== "pendiente") await queueUserGame(owned.id!, position);
+    return owned.id!;
+  }
+
+  const gameId = await addGame({
+    titulo: game.titulo,
+    ...(game.portada_url && { portada_url: game.portada_url }),
+    ...(game.plataforma && { plataforma: game.plataforma }),
+    steam_appid: game.steam_appid ?? null,
+  });
+  return addUserGame({
+    id_usuario: userId,
+    id_juego: gameId,
+    estado: "pendiente",
+    orden_linea: position,
+    horas_jugadas: game.horas ?? 0,
+    progreso: 0,
+    steam_appid: game.steam_appid ?? null,
+    ...(game.psn_id && { psn_id: game.psn_id }),
+    ...(game.igdb_id && { igdb_id: game.igdb_id }),
+    ...saga,
+  });
 };
 
 // Guarda las horas y el progreso sincronizados desde Steam

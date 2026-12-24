@@ -1,5 +1,5 @@
 // Autenticación y vinculación con Steam OpenID: solo se usa en el servidor
-import { adminAuth, adminDb } from "@/lib/firebase-admin"
+import { requireAdmin } from "@/lib/api-auth"
 
 const STEAM_OPENID_URL = "https://steamcommunity.com/openid/login"
 const CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/
@@ -26,11 +26,6 @@ export function appUrl(path: string) {
   const base = process.env.APP_URL
   if (!base) throw new Error("Falta la variable APP_URL")
   return new URL(path, base)
-}
-
-export function requireAdmin() {
-  if (!adminAuth || !adminDb) throw new Error("Firebase Admin no está configurado")
-  return { auth: adminAuth, db: adminDb }
 }
 
 function callbackUrl(state: string) {

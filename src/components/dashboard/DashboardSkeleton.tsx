@@ -6,6 +6,18 @@ export function DashboardSkeleton() {
     <LoadingRegion label="Cargando tu dashboard" className="flex flex-col gap-12">
       <Skeleton className="h-[460px] w-full rounded-2xl md:h-[520px]" />
 
+      <div>
+        <Skeleton className="mb-5 h-7 w-56" />
+        <div className="flex gap-4 overflow-hidden">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="w-36 shrink-0 md:w-40">
+              <Skeleton className="aspect-[3/4] w-full rounded-lg" />
+              <Skeleton className="mt-2 h-4 w-3/4" />
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="flex gap-4 bg-surface p-6">
@@ -19,13 +31,10 @@ export function DashboardSkeleton() {
       </div>
 
       <div>
-        <Skeleton className="mb-5 h-7 w-64" />
-        <div className="flex gap-4 overflow-hidden">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="w-36 shrink-0 md:w-44">
-              <Skeleton className="aspect-[2/3] w-full rounded-lg" />
-              <Skeleton className="mt-2 h-4 w-3/4" />
-            </div>
+        <Skeleton className="mb-5 h-7 w-44" />
+        <div className="flex gap-1 overflow-hidden">
+          {Array.from({ length: 16 }).map((_, i) => (
+            <Skeleton key={i} className="h-64 w-11 shrink-0 md:h-72" />
           ))}
         </div>
       </div>

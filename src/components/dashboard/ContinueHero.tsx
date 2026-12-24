@@ -3,23 +3,16 @@
 import { useState } from "react"
 import Link from "next/link"
 import { PenLine, Play, Plus } from "lucide-react"
+import { Suggestions, type SuggestionsProps } from "@/components/dashboard/Suggestions"
 import SplitText from "@/components/reactbits/SplitText"
 import { buttonVariants } from "@/components/ui/Button"
-import { GameCover } from "@/components/ui/GameCover"
 import { ProgressBar } from "@/components/ui/ProgressBar"
+import { appidOf, titleOf } from "@/lib/game-display"
 import type { UsuarioJuego } from "@/lib/services/games"
-import { steamCoverUrl, steamHeroUrl } from "@/lib/steam"
+import { steamHeroUrl } from "@/lib/steam"
 
-interface ContinueHeroProps {
+interface ContinueHeroProps extends SuggestionsProps {
   game?: UsuarioJuego
-  others: UsuarioJuego[]
-}
-
-const titleOf = (game: UsuarioJuego) => game.juego?.titulo || "Juego sin título"
-const appidOf = (game: UsuarioJuego) => game.steam_appid ?? game.juego?.steam_appid ?? null
-const coverOf = (game: UsuarioJuego) => {
-  const appid = appidOf(game)
-  return game.juego?.portada_url || (appid ? steamCoverUrl(appid) : null)
 }
 
 // Fondo del hero: arte horizontal de Steam o la portada desenfocada
@@ -40,7 +33,7 @@ function HeroBackdrop({ src, blur }: { src?: string | null; blur: boolean }) {
 }
 
 // Hero vacio: invita a la accion principal
-function EmptyHero() {
+function EmptyHero(props: SuggestionsProps) {
   return (
     <section aria-labelledby="hero-title" className="rounded-2xl border border-border bg-surface p-8 md:p-12">
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-text">Tu backlog</p>
@@ -59,13 +52,16 @@ function EmptyHero() {
           Ver mis juegos
         </Link>
       </div>
+      <div className="mt-10">
+        <Suggestions {...props} />
+      </div>
     </section>
   )
 }
 
 // Hero del dashboard: el juego activo mas reciente a pantalla completa
-export function ContinueHero({ game, others }: ContinueHeroProps) {
-  if (!game) return <EmptyHero />
+export function ContinueHero({ game, ...props }: ContinueHeroProps) {
+  if (!game) return <EmptyHero {...props} />
 
   const title = titleOf(game)
   const appid = appidOf(game)
@@ -75,7 +71,7 @@ export function ContinueHero({ game, others }: ContinueHeroProps) {
   return (
     <section aria-labelledby="hero-title" className="relative isolate overflow-hidden rounded-2xl border border-border">
       <HeroBackdrop src={background} blur={!appid} />
-      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-black/90 via-black/65 to-black/10" />
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-black/90 via-black/75 to-black/60 md:via-black/65 md:to-black/10" />
       <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
 
       <div className="flex min-h-[460px] flex-col justify-end gap-10 p-6 text-white md:min-h-[520px] md:p-10 lg:flex-row lg:items-end lg:justify-between">
@@ -116,26 +112,7 @@ export function ContinueHero({ game, others }: ContinueHeroProps) {
           </div>
         </div>
 
-        {others.length > 0 && (
-          <div>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-white/75">También jugando</h2>
-            <ul className="flex gap-3">
-              {others.map((other) => (
-                <li key={other.id} className="w-24 md:w-28">
-                  <Link href={`/games/${other.id}`} className="group block transition-transform duration-200 hover:-translate-y-0.5">
-                    <GameCover
-                      src={coverOf(other)}
-                      title={titleOf(other)}
-                      decorative
-                      className="aspect-[3/4] ring-1 ring-white/15 transition-shadow group-hover:ring-2 group-hover:ring-primary"
-                    />
-                    <span className="mt-2 block truncate text-xs text-white/90">{titleOf(other)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <Suggestions {...props} overImage />
       </div>
     </section>
   )
